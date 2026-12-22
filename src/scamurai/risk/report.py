@@ -25,7 +25,7 @@ from scamurai.models import (
     RiskReport,
     Signal,
 )
-from scamurai.risk.engine import Evaluation
+from scamurai.risk.engine import CONFIRMING, Evaluation
 from scamurai.risk.signals import REGISTRY
 
 log = logging.getLogger("scamurai.report")
@@ -110,7 +110,9 @@ def build_report(
         else:
             headline = HEADLINES[lang]["LOW_RISK"]
     else:
-        headline = HEADLINES[lang]["UNVERIFIED"]
+        confirming = next((s for s in signals if s.id in CONFIRMING), None) if "partly_confirmed" in evaluation.caps else None
+        headline = (fmt(HEADLINES[lang]["UNVERIFIED:partial"], {"official": confirming.facts.get("official")})
+                    if confirming else HEADLINES[lang]["UNVERIFIED"])
 
     done = sum(1 for c in checks if c.status in ("done", "no_results"))
     planned = sum(1 for c in checks if c.status != "skipped_budget")
@@ -191,6 +193,8 @@ def recommendations(level: str, graph: ClaimGraph, signals: list[Signal], offici
     else:
         out.append("unverified")
         out.append("official_channel" if official else "official_channel_generic")
+    if "app_install_request" in ids:
+        out.insert(0, "dont_install")
     if "credential_request" in ids:
         out.append("otp_never")
     if "upfront_fee" in ids and graph.scam_type == "job_offer":

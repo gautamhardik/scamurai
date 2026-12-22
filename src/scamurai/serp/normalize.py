@@ -22,6 +22,10 @@ def clean(text: Any, limit: int) -> str | None:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 def safe_url(url: Any) -> str | None:
     if isinstance(url, str) and re.match(r"^https?://", url, re.IGNORECASE) and len(url) <= 2048:
         return url
@@ -115,7 +119,7 @@ def lens(data: dict[str, Any]) -> list[dict[str, Any]]:
     for item in (data.get("exact_matches") or []) + (data.get("visual_matches") or []):
         if not isinstance(item, dict) or not safe_url(item.get("link")):
             continue
-        price = item.get("price") if isinstance(item.get("price"), dict) else {}
+        price = _dict(item.get("price"))
         currency = price.get("currency")
         value = price.get("extracted_value")
         out.append({
@@ -168,7 +172,7 @@ def jobs(data: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         apply = [o for o in item.get("apply_options") or [] if isinstance(o, dict) and safe_url(o.get("link"))]
         url = safe_url(apply[0]["link"]) if apply else safe_url(item.get("share_link"))
-        ext = item.get("detected_extensions") if isinstance(item.get("detected_extensions"), dict) else {}
+        ext = _dict(item.get("detected_extensions"))
         out.append({
             "kind": "job",
             "title": clean(item.get("title"), 200) or "Job listing",
@@ -198,7 +202,8 @@ def maps(data: dict[str, Any]) -> list[dict[str, Any]]:
         if not title:
             continue
         address = clean(place.get("address"), 200)
-        types = place.get("types") if isinstance(place.get("types"), list) else []
+        raw_types = place.get("types")
+        types = raw_types if isinstance(raw_types, list) else []
         maps_url = "https://www.google.com/maps/search/?api=1&query=" + quote_plus(f"{title} {address or ''}".strip())
         out.append({
             "kind": "place",

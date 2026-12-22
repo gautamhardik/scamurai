@@ -65,5 +65,6 @@ def validate_input(
     if lang not in ("auto", "en", "hi", "hinglish"):
         lang = "auto"
     return InvestigationInput(
-        text=text, image=image, image_url=image_url, url=url, phone=phone, lang=lang, example_id=example_id
+        text=text, image=image, image_url=image_url, url=url, phone=phone, lang=lang,  # type: ignore[arg-type]  # checked above
+        example_id=example_id,
     )

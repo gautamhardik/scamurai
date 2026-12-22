@@ -14,17 +14,12 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 # Free OpenRouter models, tried in order (OpenRouter `models` fallback). Free models churn:
 # `scamurai doctor` verifies these still exist.
 VISION_MODELS = [
+    "nvidia/nemotron-3.5-super-vl:free",
     "google/gemma-4-31b-it:free",
     "google/gemma-4-26b-a4b-it:free",
-    "dots-studio/dots-3-note-preview:free",
 ]
-# Nemotron first: it answered 46 of 49 live reads anyway (Gemma is usually rate-limited on the free pool,
-# and took 41 s the one time it answered).
-TEXT_MODELS = [
-    "nvidia/nemotron-3-super-120b-a12b:free",
-    "google/gemma-4-31b-it:free",
-    "dots-studio/dots-3-note-preview:free",
-]
+# Nemotron first: Gemma is usually rate-limited on the free pool.
+TEXT_MODELS = list(VISION_MODELS)
 
 
 class Settings(BaseSettings):
@@ -55,13 +50,24 @@ class Settings(BaseSettings):
     scamurai_text_models: list[str] = Field(default_factory=lambda: list(TEXT_MODELS))
     scamurai_llm_timeout_s: float = 120
     scamurai_llm_max_tokens: int = 6000
+    # AI readings per UTC day for the whole server. The free OpenRouter allowance is 50; raise it on a paid plan
+    # (0 = no limit).
+    scamurai_llm_daily_limit: int = 48
+    # Only use AI providers that keep nothing and don't train on requests. Free models usually don't qualify, so turn
+    # this on together with paid models.
+    scamurai_llm_private: bool = False
     # Extraction copies facts; it doesn't need the model to "think". Measured on the same message with
     # Nemotron: reasoning off 2.6 s / 317 tokens vs low 22.2 s / 2,061 tokens, with identical extraction.
     scamurai_llm_reasoning: Literal["off", "low", "medium", "high"] = "off"
 
     # Storage / privacy
+    # Off: nothing about a message is written to disk (no reports, no AI readings).
     scamurai_store_reports: bool = True
     scamurai_report_retention_days: int = 7
+
+    # Shown on the privacy page: who runs this server and how to reach them.
+    scamurai_operator: str = ""
+    scamurai_operator_contact: str = ""
 
     # Web
     scamurai_host: str = "127.0.0.1"
@@ -69,8 +75,14 @@ class Settings(BaseSettings):
     scamurai_access_token: SecretStr | None = None
     # Extra Host names to serve besides 127.0.0.1/localhost (comma-separated), e.g. when deployed.
     scamurai_allowed_hosts: str = ""
+    # Addresses or networks of your own reverse proxy (comma-separated, e.g. "10.0.0.0/8"). Its X-Forwarded-For then
+    # gives each visitor their own rate limit. Never trust an address you don't control.
+    scamurai_trusted_proxies: str = "127.0.0.1,::1"
     scamurai_rate_limit_per_10min: int = 6
+    scamurai_checks_per_user_per_day: int = 30  # signed-in users; a token can have its own limit (0 = no limit)
     scamurai_max_concurrent_investigations: int = 2
+    scamurai_max_queued_investigations: int = 20
+    scamurai_log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     @property
     def db_path(self) -> Path:

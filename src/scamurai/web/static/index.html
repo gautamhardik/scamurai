@@ -32,9 +32,16 @@
           </svg>
         </span>
         <span class="brand-word">Scamurai</span>
-        <span class="brand-tag">Is this real?</span>
+        <span class="brand-tag" data-i18n="tag">Is this real?</span>
       </a>
-      <div class="status" id="status" aria-live="polite"></div>
+      <div class="status">
+        <span class="status-pills" id="status" aria-live="polite"></span>
+        <div class="lang-switch ui-lang" role="group" aria-label="Page language" id="ui-lang">
+          <button type="button" lang="en" data-lang="en">English</button>
+          <button type="button" lang="hi" data-lang="hi">हिंदी</button>
+        </div>
+        <button type="button" class="btn ghost small" id="sign-out" data-i18n="signOut" hidden>Sign out</button>
+      </div>
     </div>
   </header>
 
@@ -42,54 +49,55 @@
     <!-- ============================== Home -->
     <section id="view-home" class="view">
       <div class="hero-wrap">
-        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Live evidence from 6 Google engines via SerpApi</p>
+        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span><span data-i18n="eyebrow">Live evidence from 6 Google engines via SerpApi</span></p>
         <h1 class="hero">
-          <span class="sr-only">Is this message real? Ask Scamurai.</span>
-          <span aria-hidden="true"><span class="g">Is this</span> <span class="flip" id="flip"><span class="flip-word on">message</span></span> <span class="g">real?</span><br><span class="hl">Ask Scamurai.</span></span>
+          <span class="sr-only" data-i18n="heroSr">Is this message real? Ask Scamurai.</span>
+          <span aria-hidden="true"><span class="g" data-i18n="hero1">Is this</span> <span class="flip" id="flip"><span class="flip-word on">message</span></span> <span class="g" data-i18n="hero2">real?</span><br><span class="hl" data-i18n="hero3">Ask Scamurai.</span></span>
         </h1>
-        <p class="lede">Paste a message, upload a screenshot, or enter a link. Scamurai checks its claims on the live web and shows you the evidence.</p>
+        <p class="lede" data-i18n="lede">Paste a message, upload a screenshot, or enter a link. Scamurai checks its claims on the live web and shows you the evidence.</p>
 
         <form id="form" class="input-card" novalidate>
           <span class="glow-edge" aria-hidden="true"></span>
           <div class="field">
-            <label class="sr-only" for="text">Suspicious message</label>
+            <label class="sr-only" for="text" data-i18n="textLabel">Suspicious message</label>
             <textarea id="text" name="text" rows="6" maxlength="4000" aria-describedby="text-hint"></textarea>
             <div class="ph" id="ph" aria-hidden="true"></div>
             <canvas class="vanish" id="vanish" aria-hidden="true"></canvas>
             <div class="drop-hint" aria-hidden="true">
               <svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/><path d="M4 16l5-5 4 4 3-3 4 4"/></svg>
-              Drop the screenshot here
+              <span data-i18n="drop">Drop the screenshot here</span>
             </div>
           </div>
 
           <div id="attachment" class="attachment" hidden>
             <img id="attach-thumb" alt="">
             <div class="attach-text"><strong id="attach-name"></strong><span id="attach-meta"></span></div>
+            <button type="button" id="attach-hide" class="btn ghost small" data-i18n="hide">Hide details</button>
             <button type="button" id="attach-remove" class="icon-btn" aria-label="Remove image">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
             </button>
           </div>
 
           <div id="extra" class="extra" hidden>
-            <label>Link<input id="url" name="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="e.g. sbi-kyc-update.in"></label>
-            <label>Phone number<input id="phone" name="phone" type="tel" autocomplete="off" placeholder="e.g. +91 98765 43210"></label>
+            <label><span data-i18n="link">Link</span><input id="url" name="url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="e.g. sbi-kyc-update.in"></label>
+            <label><span data-i18n="phone">Phone number</span><input id="phone" name="phone" type="tel" autocomplete="off" placeholder="e.g. +91 98765 43210"></label>
           </div>
 
           <div class="input-actions">
             <button type="button" class="btn ghost" id="pick-file">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M4 16l5-5 4 4 3-3 4 4"/></svg>
-              Add screenshot
+              <span data-i18n="addShot">Add screenshot</span>
             </button>
             <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden aria-label="Screenshot file">
             <button type="button" class="btn ghost" id="toggle-extra" aria-expanded="false" aria-controls="extra">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
-              Link or number
+              <span data-i18n="linkOrNumber">Link or number</span>
             </button>
             <span class="hint" id="text-hint">English · हिंदी · Hinglish</span>
             <span class="spacer"></span>
             <span class="cta-wrap">
               <button type="submit" class="btn primary" id="submit">
-                Check with Scamurai
+                <span data-i18n="check">Check with Scamurai</span>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg>
               </button>
             </span>
@@ -99,12 +107,13 @@
 
         <p class="privacy">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v10H6z"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>
-          Don't include OTPs, passwords or card numbers. Your message is read by an AI model, and its claims are searched on Google through SerpApi.
+          <span><span data-i18n="privacy">Hide OTPs, passwords and card numbers before you upload a screenshot: the whole picture is sent to an AI service, and for shopping deals to SerpApi too. The names, numbers and links in your message are searched on Google.</span>
+          <a href="/privacy" data-i18n="privacyLink">What happens to your message</a></span>
         </p>
       </div>
 
       <div class="examples">
-        <p class="examples-label">Try a real-world example</p>
+        <p class="examples-label" data-i18n="examples">Try a real-world example</p>
         <div class="marquee" id="examples"></div>
       </div>
 
@@ -118,8 +127,8 @@
               <span class="pc p3"><b>link</b>bijli-bill-pay[.]top</span>
             </div>
           </div>
-          <h2><span class="num">01</span>Reads the claims</h2>
-          <p>Who it says it's from, the number, the link, the price, the job. From text or a screenshot, in English, हिंदी or Hinglish.</p>
+          <h2><span class="num">01</span><span data-i18n="t01h">Reads the claims</span></h2>
+          <p data-i18n="t01p">Who it says it's from, the number, the link, the price, the job. From text or a screenshot, in English, हिंदी or Hinglish.</p>
         </article>
 
         <article class="tile t-check spot-card">
@@ -134,8 +143,8 @@
               <span class="orbit-item e-maps"><span><svg viewBox="0 0 24 24"><path d="M12 21s-6-6.2-6-11a6 6 0 0 1 12 0c0 4.8-6 11-6 11z"/><path d="M12 8a2 2 0 1 0 0 4a2 2 0 1 0 0-4z"/></svg></span></span>
             </div>
           </div>
-          <h2><span class="num">02</span>Checks them live</h2>
-          <p>Google Search, News, Lens, Shopping, Jobs and Maps, through SerpApi.</p>
+          <h2><span class="num">02</span><span data-i18n="t02h">Checks them live</span></h2>
+          <p data-i18n="t02p">Google Search, News, Lens, Shopping, Jobs and Maps, through SerpApi.</p>
         </article>
 
         <article class="tile t-evidence spot-card">
@@ -147,21 +156,44 @@
               <span class="ml ml3"><i></i>Number not on official pages</span>
             </div>
           </div>
-          <h2><span class="num">03</span>Shows the evidence</h2>
-          <p>Every warning links to its source: newspapers, official pages, complaint sites, listings.</p>
+          <h2><span class="num">03</span><span data-i18n="t03h">Shows the evidence</span></h2>
+          <p data-i18n="t03p">Every warning links to its source: newspapers, official pages, complaint sites, listings.</p>
         </article>
 
         <article class="tile t-rules spot-card">
           <div class="tile-visual terminal" aria-hidden="true">
             <div class="term-bar"><i></i><i></i><i></i><span>scamurai · risk engine</span></div>
-            <pre class="term-body"><span class="tl tl1"><b>risk</b>   = 1 − Π(1 − w·c)</span>
-<span class="tl tl2"><b>trust</b>  = 1 − Π(1 − w·c)</span>
-<span class="tl tl3"><b>points</b> = 100 · risk · (1 − 0.75 · trust)</span></pre>
+            <pre class="term-body"><span class="tl tl1"><b>trust</b>  = 1 − Π(1 − w·c)  <i>same item only</i></span>
+<span class="tl tl2"><b>risk</b>   = w · c · (1 − 0.75 · trust)</span>
+<span class="tl tl3"><b>points</b> = 100 · (1 − Π(1 − risk))</span></pre>
           </div>
-          <h2>Rules, not an AI's guess</h2>
-          <p>The AI only reads the message. The verdict is transparent maths over web evidence, and you can see every weight.</p>
+          <h2 data-i18n="t04h">Rules, not an AI's guess</h2>
+          <p data-i18n="t04p">The AI only reads the message. The verdict is transparent maths over web evidence, and you can see every weight.</p>
         </article>
       </section>
+    </section>
+
+    <dialog id="mask" aria-labelledby="mask-title">
+      <h2 id="mask-title" data-i18n="maskTitle">Hide details</h2>
+      <p data-i18n="maskText">Drag over anything private: OTPs, card numbers, names. It is blacked out on your device before the picture is sent.</p>
+      <canvas id="mask-canvas" tabindex="0"></canvas>
+      <div class="report-actions">
+        <button type="button" class="btn primary" id="mask-done" data-i18n="maskDone">Use this picture</button>
+        <button type="button" class="btn ghost" id="mask-undo" data-i18n="maskUndo">Undo</button>
+        <button type="button" class="btn ghost" id="mask-cancel" data-i18n="maskCancel">Cancel</button>
+      </div>
+    </dialog>
+
+    <!-- ============================== Sign in (only on servers with access tokens) -->
+    <section id="view-login" class="view wrap" hidden>
+      <form class="card login-card" id="login-form">
+        <h2 data-i18n="loginTitle">Sign in</h2>
+        <p data-i18n="loginText">This server is private. Enter the access token you were given.</p>
+        <label for="login-token" data-i18n="loginLabel">Access token</label>
+        <input id="login-token" name="token" type="password" autocomplete="current-password" required maxlength="200">
+        <p class="form-error" id="login-error" role="alert" hidden></p>
+        <button type="submit" class="btn primary" data-i18n="signIn">Sign in</button>
+      </form>
     </section>
 
     <!-- ============================== Investigating -->
@@ -173,8 +205,8 @@
 
   <footer class="foot">
     <div class="foot-inner">
-      <span>Scamurai is a research prototype built for the SerpApi India Hackathon 2026. It reports evidence, not certainties.</span>
-      <span>Lost money to fraud? Call <b>1930</b> or visit <a href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer">cybercrime.gov.in</a></span>
+      <span><span data-i18n="foot">Scamurai is a research prototype built for the SerpApi India Hackathon 2026. It reports evidence, not certainties.</span> <a href="/privacy" data-i18n="privacyFoot">Privacy</a></span>
+      <span><span data-i18n="lost1">Lost money to fraud? Call</span> <b>1930</b> <span data-i18n="lost2">or visit</span> <a href="https://cybercrime.gov.in" target="_blank" rel="noopener noreferrer">cybercrime.gov.in</a></span>
     </div>
   </footer>
 </body>

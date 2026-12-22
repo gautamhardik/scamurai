@@ -22,7 +22,7 @@ from scamurai.knowledge.patterns import SCHEME_CATEGORY, classify_scheme
 from scamurai.llm.client import LLMClient
 from scamurai.models import SCHEME_TO_TYPE, SCHEMES, Action, ClaimGraph, Entity, InvestigationInput, Pressure
 
-PROMPT_VERSION = "extract-v1"
+PROMPT_VERSION = "extract-v2"
 
 _CATEGORIES = ["bank", "government", "utility", "telecom", "courier", "ecommerce", "employer", "fintech", "brand", "other"]
 _SCHEMA = (
@@ -118,6 +118,7 @@ async def extract_claims(
     llm_data: dict[str, Any] | None = None
     llm_record: dict[str, Any] = {}
     notes: list[str] = []
+    cache_key: str | None = None
     if redactions:
         notes.append("redacted:" + ",".join(redactions))
 
@@ -128,7 +129,7 @@ async def extract_claims(
             f"<<<CONTENT-{nonce}>>>\n{text or '(no text supplied; read the screenshot)'}\n<<<END-{nonce}>>>"
         )
         cache_key = _hash(PROMPT_VERSION, ",".join(llm.settings.scamurai_vision_models if image else llm.settings.scamurai_text_models),
-                          ihash)
+                          llm.settings.scamurai_llm_reasoning, ihash)
         result = await llm.complete_json(
             system=SYSTEM_PROMPT.replace("CONTENT-ID", "CONTENT-<id>").replace("END-ID", "END-<id>"),
             user_text=user_text,
@@ -146,13 +147,13 @@ async def extract_claims(
     graph.notes.extend(notes)
     if llm_record:
         graph.llm_model = llm_record.get("model")
-    return graph, {"input_hash": ihash, "llm": llm_record}
+    return graph, {"input_hash": ihash, "llm": llm_record, "llm_cache_key": cache_key}
 
 
 def build_graph(inp: InvestigationInput, text: str, llm: dict[str, Any] | None, *, has_image: bool) -> ClaimGraph:
     llm = llm or {}
-    ocr = llm.get("ocr_text") if isinstance(llm.get("ocr_text"), str) else ""
-    ocr, _ = redact_pii(ocr[:6000])
+    raw_ocr = llm.get("ocr_text")
+    ocr, _ = redact_pii(raw_ocr[:6000] if isinstance(raw_ocr, str) else "")
     haystack = "\n".join(p for p in (text, ocr, inp.url or "", inp.phone or "") if p)
     hay_digits = _digits(haystack)
     hay_lower = domains.refang(haystack.lower())
@@ -194,8 +195,12 @@ def build_graph(inp: InvestigationInput, text: str, llm: dict[str, Any] | None, 
         dom = f.value.split("@", 1)[1]
         add("email", f.raw, f.value, source=src(f.raw), attrs={"domain": dom, "registrable": domains.registrable(dom),
                                                                  "free_mail": domains.is_free_mail(dom)})
+    all_links = rx.links(haystack)
     for f in rx.urls(haystack):
-        add("url", f.raw, f.value, source=src(f.raw), attrs=_url_attrs(f.value))
+        targets = [t for link in all_links if link.value == f.value if (t := domains.redirect_target(link.raw))]
+        add("url", f.raw, f.value, source=src(f.raw), attrs=_url_attrs(f.value, redirects=bool(targets)))
+        for target in dict.fromkeys(targets):  # where the link really goes
+            add("url", target, target, source=src(f.raw), attrs=_url_attrs(target))
     for f in rx.upi_ids(haystack):
         add("upi_id", f.raw, f.value, source=src(f.raw), attrs={"handle": f.value.split("@", 1)[1]})
     amount_entities = [add("amount", f.raw, f.value, source=src(f.raw), attrs={"display": rx.rupees(f.value)})
@@ -226,8 +231,9 @@ def build_graph(inp: InvestigationInput, text: str, llm: dict[str, Any] | None, 
         org_name = None  # a role ("Electricity Officer"), not an organisation; category is kept
     curated = domains.match_org(org_name) if org_name else None
     if curated is None and not org_name:  # deterministic alias scan (works without the LLM)
+        prose = rx.without_addresses(hay_lower)
         for org in domains.orgs():
-            if any(re.search(rf"(?<![a-z0-9]){re.escape(a)}(?![a-z0-9])", hay_lower) for a in org.aliases if len(a) >= 3):
+            if any(_claims_to_be(org.key, a, prose) for a in org.aliases if len(a) >= 3):
                 curated = org
                 org_name = org_name or org.name
                 break
@@ -306,7 +312,9 @@ def build_graph(inp: InvestigationInput, text: str, llm: dict[str, Any] | None, 
     if any(e.type == "product" for e in entities) and scheme == "other":
         scheme = "shopping_deal"
     language = llm.get("language") if llm.get("language") in ("en", "hi", "hinglish", "mixed", "other") else None
-    language = language or _detect_language(haystack)
+    detected = _detect_language(haystack)
+    # Some models call Devanagari text "hinglish"; the script itself settles that.
+    language = detected if language is None or (detected == "hi" and language != "mixed") else language
     category = claimed.get("category") if claimed.get("category") in _CATEGORIES else None
     if curated:
         category = curated.category
@@ -329,11 +337,26 @@ def build_graph(inp: InvestigationInput, text: str, llm: dict[str, Any] | None, 
     )
 
 
-def _url_attrs(host: str) -> dict[str, Any]:
+# Named all the time without the sender claiming to be them ("message me on WhatsApp", "pay with Google Pay").
+_MENTIONED_ONLY = {"whatsapp", "google", "apple", "phonepe", "paytm", "npci", "netflix"}
+_CLAIM_WORDS = (r"kyc|wallet|account|team|support|customer|care|security|alert|verification|refund|rewards?|cashback|"
+                r"lottery|service|helpline|office|officer|department|subscription|membership")
+
+
+def _claims_to_be(key: str, alias: str, prose: str) -> bool:
+    name = rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])"
+    if key not in _MENTIONED_ONLY:
+        return bool(re.search(name, prose))
+    return bool(re.search(rf"{name}\s+(?:\w+\s+)?(?:{_CLAIM_WORDS})\b|(?:^|[\n.!?]\s*){name}\s*:|"
+                          rf"\b(?:from|by|team)\s+{name}|-\s*{name}\s*$", prose))
+
+
+def _url_attrs(host: str, redirects: bool = False) -> dict[str, Any]:
     reg = domains.registrable(host)
     brand = domains.brand_in_domain(host)
     look = domains.lookalike_of(host)
-    official_org = domains.org_for_domain(reg) if reg else None
+    owns = not redirects and domains.confirms_owner(host)
+    official_org = domains.org_for_domain(reg) if reg and owns else None
     return {
         "host": host,
         "registrable": reg,
@@ -344,6 +367,9 @@ def _url_attrs(host: str) -> dict[str, Any]:
         "lookalike_org": look.key if look else None,
         "punycode": domains.is_punycode(host),
         "shortener": domains.is_shortener(host),
+        "redirects": redirects,
+        "user_content": domains.is_user_content(host),
+        "confirms_owner": owns,
         "suspicious_tld": domains.is_suspicious_tld(host),
         "gov": domains.is_gov(host),
         "bank_tld": domains.is_bank_tld(host),

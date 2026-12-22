@@ -1,5 +1,7 @@
 # Scamurai: final audit report
 
+> **Historical.** This describes version 0.1.0 in October 2026. A later audit found ways around several of these rules and newer advisories for the locked packages; [CHANGELOG.md](../CHANGELOG.md) lists what changed in 0.2.0.
+
 **Date:** 7 October 2026.
 
 **Scope:** the whole repository at commit `e46a3dc` (after the UI redesign) through the fixes listed below.

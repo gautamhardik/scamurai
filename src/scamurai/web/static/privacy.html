@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What happens to your message — Scamurai</title>
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <main class="wrap prose">
+    <p><a href="/">← Scamurai</a> · <a href="#hi">हिंदी</a></p>
+    <h1>What happens to your message</h1>
+    <h2>Who receives it</h2>
+    <ul>
+      <li><b>An AI service (OpenRouter and the model provider it picks)</b> reads your text or screenshot to find the claims in it. Free models may keep what they receive and use it for training, unless the person running this server has turned on private mode.</li>
+      <li><b>SerpApi and Google</b> receive the phone numbers, links, payment IDs, company names and products found in your message, as searches. For shopping deals, SerpApi also receives your picture.</li>
+    </ul>
+    <h2>What is removed first</h2>
+    <p>From text, Scamurai removes OTPs, PINs, passwords, and card, bank account, Aadhaar and PAN numbers it recognises. It can miss some. <b>Nothing is removed from screenshots</b>, so black such details out first with “Hide details”, next to the picture you added.</p>
+    <h2>What this server keeps</h2>
+    <ul>
+      <li>Your report, and the AI's reading of your message, for up to 7 days by default. You can delete a report, and its reading, at any time with “Delete this report”.</li>
+      <li>Search results, for up to a week, without the search that produced them.</li>
+      <li>If you say a verdict was right or wrong: your vote and the verdict, not the message.</li>
+      <li>Your screenshot itself is never saved. Logs contain no message text.</li>
+    </ul>
+    <h2>Other people's details</h2>
+    <p>Messages often name other people. Remove a private person's name, address or number if it isn't needed for the check.</p>
+    <p class="hint">This server is run by: <b>{{operator}}</b>. They are responsible for your data here. Ask them about anything this page doesn't answer.</p>
+
+    <section id="hi" lang="hi">
+      <h1>आपके मैसेज का क्या होता है</h1>
+      <h2>यह किसके पास जाता है</h2>
+      <ul>
+        <li><b>एक AI सेवा (OpenRouter और उसका चुना मॉडल)</b> आपका मैसेज या स्क्रीनशॉट पढ़ती है। मुफ़्त मॉडल इसे रख सकते हैं और ट्रेनिंग में इस्तेमाल कर सकते हैं, जब तक सर्वर चलाने वाले ने प्राइवेट मोड चालू न किया हो।</li>
+        <li><b>SerpApi और Google</b> को मैसेज के फ़ोन नंबर, लिंक, पेमेंट ID, कंपनी और प्रोडक्ट के नाम खोज के रूप में मिलते हैं। शॉपिंग डील में SerpApi को आपकी तस्वीर भी मिलती है।</li>
+      </ul>
+      <h2>पहले क्या हटाया जाता है</h2>
+      <p>टेक्स्ट से पहचाने गए OTP, PIN, पासवर्ड, और कार्ड, बैंक खाता, आधार और PAN नंबर हटाए जाते हैं। कुछ छूट भी सकते हैं। <b>स्क्रीनशॉट से कुछ नहीं हटाया जाता</b>, इसलिए तस्वीर के पास “जानकारी छिपाएँ” से ऐसी जानकारी पहले काली कर दें।</p>
+      <h2>यह सर्वर क्या रखता है</h2>
+      <ul>
+        <li>आपकी रिपोर्ट और AI की पढ़ी जानकारी, आम तौर पर 7 दिन तक। “यह रिपोर्ट मिटाएँ” से आप इसे कभी भी मिटा सकते हैं।</li>
+        <li>खोज के नतीजे, एक हफ़्ते तक, बिना यह रखे कि क्या खोजा गया था।</li>
+        <li>अगर आप बताते हैं कि नतीजा सही था या गलत: सिर्फ़ आपका जवाब और नतीजा, मैसेज नहीं।</li>
+        <li>आपका स्क्रीनशॉट कभी सेव नहीं होता। लॉग में मैसेज का टेक्स्ट नहीं होता।</li>
+      </ul>
+      <p class="hint">यह सर्वर चलाने वाले: <b>{{operator_hi}}</b>। यहाँ आपके डेटा की ज़िम्मेदारी इनकी है।</p>
+    </section>
+  </main>
+</body>
+</html>

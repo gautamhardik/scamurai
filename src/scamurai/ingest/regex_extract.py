@@ -47,10 +47,10 @@ def phones(text: str) -> list[Found]:
             continue
         e164 = phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.E164)
         out.setdefault(e164, Found(match.raw_string.strip(), e164, "mobile" if national[0] in "6789" else "landline"))
-    for match in _TOLL_FREE.finditer(text):
-        digits = re.sub(r"\D", "", match.group(0))
+    for m in _TOLL_FREE.finditer(text):
+        digits = re.sub(r"\D", "", m.group(0))
         if 8 <= len(digits) <= 11 and not any(f.value.endswith(digits) for f in out.values()):
-            out.setdefault(digits, Found(match.group(0).strip(), digits, "toll_free"))
+            out.setdefault(digits, Found(m.group(0).strip(), digits, "toll_free"))
     return list(out.values())
 
 
@@ -78,10 +78,11 @@ def phone_display(value: str) -> str:
     return value
 
 
-def urls(text: str) -> list[Found]:
+def links(text: str) -> list[Found]:
+    """Every web link, in order (`value` is its host). The same host can appear with different paths."""
     # "amazonhr.jobs@ybl" is a UPI ID, not the website amazonhr.jobs (.jobs is a real TLD)
     taken = [m.span() for m in _EMAIL.finditer(text)] + [m.span() for m in _UPI.finditer(text)]
-    out: dict[str, Found] = {}
+    out: list[Found] = []
     for m in _URL.finditer(text):
         if any(s <= m.start() < e for s, e in taken) or text[m.end():m.end() + 1] == "@":
             continue
@@ -93,8 +94,35 @@ def urls(text: str) -> list[Found]:
             continue
         if re.fullmatch(r"[\d.]+", host):
             continue
-        out.setdefault(host, Found(raw, host, "url"))
+        out.append(Found(raw, host, "url"))
+    return out
+
+
+def urls(text: str) -> list[Found]:
+    """One entry per host."""
+    out: dict[str, Found] = {}
+    for link in links(text):
+        out.setdefault(link.value, link)
     return list(out.values())
+
+
+_DIGIT_WORD = (r"(?:zero|one|two|three|four|five|six|seven|eight|nine|double|triple|"
+               r"shunya|ek|do|teen|char|chaar|paanch|panch|chhe|chhah|saat|aath|nau|"
+               r"शून्य|एक|दो|तीन|चार|पांच|पाँच|छह|छः|सात|आठ|नौ|\d)")
+_SPELLED_NUMBER = re.compile(rf"(?<!\w){_DIGIT_WORD}(?:[\s,.-]+{_DIGIT_WORD}){{6,}}(?!\w)", re.IGNORECASE)
+_HANDLE = re.compile(r"(?<![\w@./])@[a-z][a-z0-9_.]{3,}\b", re.IGNORECASE)
+
+
+def unsearchable_contacts(text: str) -> int:
+    """Ways to reach the sender that can't be looked up: "@sbi_help" on Telegram, a number spelled in words."""
+    return sum(1 for rx in (_HANDLE, _SPELLED_NUMBER) for _ in rx.finditer(text))
+
+
+def without_addresses(text: str) -> str:
+    """The text with links, emails and payment IDs blanked out: "google" in a Forms link isn't a claim to be Google."""
+    for rx in (_EMAIL, _UPI, _URL):
+        text = rx.sub(" ", text)
+    return text
 
 
 def emails(text: str) -> list[Found]:

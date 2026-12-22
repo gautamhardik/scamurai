@@ -12,6 +12,7 @@ import logging
 import re
 import sys
 import time
+import traceback
 
 _REDACTIONS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"(api_key=)[^&\s'\"]+", re.IGNORECASE), r"\1[REDACTED]"),
@@ -25,14 +26,6 @@ def redact(text: str) -> str:
     for pattern, replacement in _REDACTIONS:
         text = pattern.sub(replacement, text)
     return text
-
-
-def mask_phone(value: str) -> str:
-    """`+917000012345` -> `+91700001••45`; keeps enough to correlate, not to dial."""
-    digits = re.sub(r"\D", "", value)
-    if len(digits) < 6:
-        return "••••"
-    return f"+{digits[:-4]}••{digits[-2:]}" if value.startswith("+") else f"{digits[:-4]}••{digits[-2:]}"
 
 
 class _JsonFormatter(logging.Formatter):
@@ -49,7 +42,9 @@ class _JsonFormatter(logging.Formatter):
             if key not in self._std and not key.startswith("_"):
                 payload[key] = value
         if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
+            # The type and the stack, not the message: exception texts can quote what the user pasted.
+            kind, _, tb = record.exc_info
+            payload["exc"] = "".join(traceback.format_tb(tb)) + (kind.__name__ if kind else "")
         return redact(json.dumps(payload, ensure_ascii=False, default=str))
 
 
@@ -59,6 +54,7 @@ _configured = False
 def setup_logging(level: str = "INFO") -> None:
     global _configured
     if _configured:
+        logging.getLogger().setLevel(level)
         return
     handler = logging.StreamHandler(sys.stderr)
     handler.setFormatter(_JsonFormatter())

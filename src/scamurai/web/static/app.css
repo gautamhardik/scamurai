@@ -702,3 +702,32 @@ td.num, th.num { text-align: right; font-family: var(--mono); font-size: 13px; w
   .pc, .ml { opacity: 1; }
   .mini-gauge { --g: 82; }
 }
+
+/* ---------------------------------------------------------------- page language, sign-in, votes, privacy page */
+.status-pills { display: contents; }
+.ui-lang { margin: 0; }
+.btn.small { padding: 6px 12px; min-height: 32px; font-size: 14px; }
+.btn.danger { border-color: var(--high); color: var(--high); }
+.login-card { max-width: 440px; margin: 12vh auto 0; padding: 28px; display: grid; gap: 12px; }
+.login-card h2, .login-card p { margin: 0; }
+.login-card input {
+  width: 100%; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--ink);
+}
+.vote { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 22px 0 0; color: var(--ink-2); }
+.privacy a, .foot a { white-space: nowrap; }
+.prose { max-width: 720px; padding-top: 32px; padding-bottom: 64px; }
+.prose h1 { font: 700 clamp(26px, 5vw, 36px)/1.2 var(--display); margin: 28px 0 8px; }
+.prose h2 { font-size: 19px; margin: 26px 0 6px; }
+.prose li { margin: 8px 0; }
+.prose section { border-top: 1px solid var(--line); margin-top: 40px; }
+@media (max-width: 640px) {
+  .topbar-inner { flex-wrap: wrap; row-gap: 8px; height: auto; min-height: 0; padding-block: 10px; border-radius: 24px; }
+  .status { flex-wrap: wrap; justify-content: flex-end; }
+}
+#mask { width: min(720px, 94vw); max-height: 92vh; overflow: auto; padding: 22px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+#mask::backdrop { background: rgba(0, 0, 0, .75); }
+#mask h2 { margin: 0 0 6px; }
+#mask p { margin: 0 0 14px; color: var(--ink-2); }
+#mask canvas { display: block; max-width: 100%; max-height: 56vh; margin: 0 auto; cursor: crosshair; touch-action: none; border-radius: 8px; }
+#mask .report-actions { margin-top: 16px; }

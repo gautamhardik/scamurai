@@ -14,6 +14,7 @@ from scamurai.errors import InputError
 
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 SERP_MAX_BYTES = 480 * 1024  # SerpApi Image API limit is 500 KB
+FORMATS = ("PNG", "JPEG", "MPO", "WEBP")  # MPO: JPEGs from some phone cameras
 LLM_MAX_EDGE = 1600
 SERP_MAX_EDGE = 1280
 Image.MAX_IMAGE_PIXELS = 40_000_000
@@ -54,16 +55,16 @@ def prepare_image(data: bytes) -> PreparedImage:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(data)) as probe:
+            with Image.open(io.BytesIO(data), formats=FORMATS) as probe:
                 probe.verify()
-            img = Image.open(io.BytesIO(data))
+            img: Image.Image = Image.open(io.BytesIO(data), formats=FORMATS)
             img.load()
+            img = ImageOps.exif_transpose(img)  # malformed metadata raises here: keep it inside the try
     except (Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise InputError("invalid_image", "That image is too large to process.", status=413) from None
     except Exception:
         raise InputError("invalid_image", "That file doesn't look like a valid image.", status=415) from None
 
-    img = ImageOps.exif_transpose(img)
     if img.mode in ("RGBA", "LA", "P"):
         img = img.convert("RGBA")
         background = Image.new("RGB", img.size, (255, 255, 255))

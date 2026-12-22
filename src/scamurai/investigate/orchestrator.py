@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -19,8 +20,15 @@ from scamurai.config import Settings
 from scamurai.errors import ScamuraiError
 from scamurai.i18n import report_language
 from scamurai.ingest.images import PreparedImage, prepare_image
+from scamurai.ingest.regex_extract import unsearchable_contacts
 from scamurai.investigate import planner
-from scamurai.investigate.checks import Ctx, all_signals, resolve_official, verifiable_entities
+from scamurai.investigate.checks import (
+    Ctx,
+    all_signals,
+    resolve_official,
+    unconfirmed_contacts,
+    verifiable_entities,
+)
 from scamurai.investigate.evidence import EvidenceBook
 from scamurai.llm.client import LLMClient
 from scamurai.llm.extract import extract_claims
@@ -54,7 +62,6 @@ class Investigator:
         self.recordings = recordings or (Recordings(settings.scamurai_recordings_dir) if settings.scamurai_mode == "replay" else None)
         self.serp = SerpClient(settings, store, self.recordings)
         self.llm = LLMClient(settings, store, self.recordings.llm if self.recordings else None)
-        self._pruned_at = time.time()  # the app prunes at startup
 
     async def run(
         self,
@@ -63,9 +70,29 @@ class Investigator:
         *,
         recorder: Recorder | None = None,
         investigation_id: str | None = None,
+        owner: str = "local",
+    ) -> tuple[RiskReport, dict[str, Any]]:
+        tasks: list[asyncio.Task[Any]] = []
+        try:
+            return await self._run(inp, emit, tasks, recorder=recorder, investigation_id=investigation_id, owner=owner)
+        finally:
+            # A cancelled or failed check must not keep spending searches in the background.
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _run(
+        self,
+        inp: InvestigationInput,
+        emit: Emit,
+        tasks: list[asyncio.Task[Any]],
+        *,
+        recorder: Recorder | None,
+        investigation_id: str | None,
+        owner: str,
     ) -> tuple[RiskReport, dict[str, Any]]:
         started = time.perf_counter()
-        inv_id = investigation_id or uuid.uuid4().hex[:12]
+        inv_id = investigation_id or uuid.uuid4().hex
         await emit({"type": "accepted", "id": inv_id, "mode": self.settings.scamurai_mode})
 
         # ---------------------------------------------------------------- read
@@ -74,6 +101,7 @@ class Investigator:
         image: PreparedImage | None = await asyncio.to_thread(prepare_image, inp.image) if inp.image else None
         budget = Budget(max_searches=self.settings.scamurai_max_searches)
         prefetched = await self._prefetch(inp, budget, recorder)
+        tasks.extend(prefetched.values())
         try:
             graph, llm_record = await extract_claims(inp, image, self.llm)
         except Exception as exc:  # noqa: BLE001 — the reader must never take the check down: fall back to rules
@@ -97,15 +125,15 @@ class Investigator:
         await self._announce(plan.round1, checks, emit, plan.reason)
         deadline = time.perf_counter() + self.settings.scamurai_search_phase_budget_s
         await self._run_specs(plan.round1, ctx, checks, budget, image, inp.image_url, emit, recorder, deadline,
-                              prefetched)
+                              tasks, prefetched)
         if prefetched:  # by construction round 1 uses them all; never leave a search task dangling
             await asyncio.gather(*prefetched.values(), return_exceptions=True)
 
         ctx.official = resolve_official(ctx)
         lens_prices = sum(1 for spec, _ in ctx.ok("lens") for i in book.for_search(spec.id) if i.data.get("price_inr"))
-        phone_confirmed = bool(ctx.official and ctx.official.phones and any(
-            p.value[-10:] in "".join(ch for ch in "".join(ctx.official.phones) if ch.isdigit())
-            for p in graph.of("phone")))
+        kg_numbers = [re.sub(r"\D", "", p) for p in (ctx.official.phones if ctx.official else [])]
+        confirmed_phones = {p.id for p in graph.of("phone")
+                            if any(n.endswith(re.sub(r"\D", "", p.value)[-10:]) for n in kg_numbers)}
         round2 = planner.plan_round2(
             graph,
             official_domains=ctx.official.domains if ctx.official else [],
@@ -113,11 +141,11 @@ class Investigator:
             lens_prices=lens_prices,
             remaining=max(0, budget.max_searches - budget.used),
             start_index=len(plan.round1) + 1,
-            phone_confirmed=phone_confirmed,
+            confirmed_phones=confirmed_phones,
         )
         if round2 and time.perf_counter() < deadline:
             await self._announce(round2, checks, emit, None)
-            await self._run_specs(round2, ctx, checks, budget, image, inp.image_url, emit, recorder, deadline)
+            await self._run_specs(round2, ctx, checks, budget, image, inp.image_url, emit, recorder, deadline, tasks)
         await emit({"type": "stage", "name": "search", "status": "done"})
 
         # ---------------------------------------------------------------- weigh
@@ -133,6 +161,7 @@ class Investigator:
             verifiable=len(verifiable_entities(graph)),
             checks_with_results=sum(1 for c in completed if c.n_results > 0),
             independent_sources=independent_sources(signals, book),
+            unconfirmed=len(unconfirmed_contacts(ctx, signals)) + unsearchable_contacts(graph.haystack),
         )
         stats = ReportStats(
             searches_planned=len(check_list),
@@ -160,33 +189,32 @@ class Investigator:
         await emit({"type": "stage", "name": "weigh", "status": "done"})
 
         log_event(
-            log, "investigation", investigation_id=inv_id, input_kinds=inp.kinds, scam_type=graph.scam_type,
+            log, "investigation", investigation_id=inv_id[:8], input_kinds=inp.kinds, scam_type=graph.scam_type,
             scheme=graph.scheme, language=lang, extraction=graph.extraction, llm_model=graph.llm_model,
             engines=sorted({c.engine for c in check_list}), searches=budget.used, cache_hits=budget.cache_hits,
             credits=budget.live, evidence=len(book.items), flags=[f.code for f in report.flags],
             verdict=report.level, score=report.score, confidence=report.confidence,
             latency_ms=stats.latency_ms, errors=[c.error for c in check_list if c.error] + graph.notes,
         )
-        if time.time() - self._pruned_at > 3600:  # retention applies to long-running servers too
-            self._pruned_at = time.time()
-            self.store.prune(retention_days=self.settings.scamurai_report_retention_days)
         if self.settings.scamurai_store_reports:
             self.store.save_investigation(
                 {"id": inv_id, "input_kinds": inp.kinds, "scam_type": graph.scam_type, "level": report.level,
                  "score": report.score, "confidence": report.confidence, "searches": budget.used,
                  "cache_hits": budget.cache_hits, "latency_ms": stats.latency_ms,
                  "errors": [c.error for c in check_list if c.error]},
-                report.model_dump(mode="json"),
+                report.model_dump(mode="json"), owner=owner, llm_key=llm_record.get("llm_cache_key"),
             )
         return report, {"graph": graph, **llm_record}
 
     async def _announce(self, specs: list[SearchSpec], checks: dict[str, CheckResult], emit: Emit,
                         reason: str | None) -> None:
         for s in specs:
-            checks[s.id] = CheckResult(search_id=s.id, engine=s.engine, purpose=s.purpose, label=s.label)
+            checks[s.id] = CheckResult(search_id=s.id, engine=s.engine, purpose=s.purpose, label=s.label,
+                                       label_hi=s.label_hi)
         await emit({
             "type": "plan", "reason": reason,
-            "checks": [{"id": s.id, "engine": s.engine, "label": s.label, "purpose": s.purpose} for s in specs],
+            "checks": [{"id": s.id, "engine": s.engine, "label": s.label, "label_hi": s.label_hi,
+                        "purpose": s.purpose} for s in specs],
         })
 
     async def _prefetch(self, inp: InvestigationInput, budget: Budget,
@@ -206,7 +234,7 @@ class Investigator:
 
     async def _run_specs(self, specs: list[SearchSpec], ctx: Ctx, checks: dict[str, CheckResult], budget: Budget,
                          image: PreparedImage | None, image_url: str | None, emit: Emit,
-                         recorder: Recorder | None, deadline: float,
+                         recorder: Recorder | None, deadline: float, owned: list[asyncio.Task[Any]],
                          prefetched: dict[str, asyncio.Task[SerpOutcome]] | None = None) -> None:
         async def one(spec: SearchSpec) -> None:
             await emit({"type": "check", "id": spec.id, "status": "running"})
@@ -221,6 +249,7 @@ class Investigator:
         if not specs:
             return
         tasks = [asyncio.create_task(one(s)) for s in specs]
+        owned.extend(tasks)
         remaining = max(1.0, deadline - time.perf_counter())
         done, pending = await asyncio.wait(tasks, timeout=remaining)
         for t in pending:
@@ -231,7 +260,7 @@ class Investigator:
                 c.status, c.error = "failed", "timeout"
                 await emit({"type": "check", "id": spec.id, "status": "failed", "error": "timeout"})
         for t in done:
-            if t.exception() is not None:  # never let one check crash the investigation
+            if not t.cancelled() and t.exception() is not None:  # never let one check crash the investigation
                 log_event(log, "check_crashed", error=type(t.exception()).__name__)
 
     def _record(self, spec: SearchSpec, outcome: SerpOutcome, ctx: Ctx, checks: dict[str, CheckResult]) -> None:

@@ -10,6 +10,8 @@ from pydantic import BaseModel, Field
 # --------------------------------------------------------------------------- enums
 Scheme = Literal[
     "electricity_disconnection",
+    "gas_connection",
+    "traffic_challan",
     "kyc_update",
     "bank_account_block",
     "courier_customs",
@@ -32,6 +34,8 @@ ScamType = Literal[
 
 SCHEME_TO_TYPE: dict[str, str] = {
     "electricity_disconnection": "impersonation",
+    "gas_connection": "impersonation",
+    "traffic_challan": "impersonation",
     "kyc_update": "impersonation",
     "bank_account_block": "impersonation",
     "courier_customs": "impersonation",
@@ -129,23 +133,15 @@ class SearchSpec(BaseModel):
     params: dict[str, str]
     purpose: str
     label: str
+    label_hi: str = ""
     entity_ids: list[str] = Field(default_factory=list)
     priority: int = 2
     round: int = 1
-    cache_extra: str | None = None  # e.g. image hash for Lens (image_id changes per upload)
 
 
 class SkippedCheck(BaseModel):
     purpose: str
     reason: str
-
-
-class InvestigationPlan(BaseModel):
-    scam_type: str
-    scheme: str
-    reason: str
-    searches: list[SearchSpec] = Field(default_factory=list)
-    skipped: list[SkippedCheck] = Field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- evidence
@@ -213,6 +209,7 @@ class CheckResult(BaseModel):
     engine: str
     purpose: str
     label: str
+    label_hi: str = ""
     status: Literal["done", "no_results", "failed", "skipped_budget", "skipped_quota", "pending"] = "pending"
     cached: bool = False
     n_results: int = 0

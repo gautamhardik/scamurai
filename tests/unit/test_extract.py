@@ -92,3 +92,8 @@ def test_ocr_text_is_used_for_grounding():
     phone = g.first("phone")
     assert phone and phone.source == "ocr"
     assert g.first("image") is not None
+
+
+def test_devanagari_is_hindi_whatever_the_reader_says():
+    text = "बधाई हो! आपका चयन हुआ है। शुल्क इस UPI पर भेजें"
+    assert build_graph(InvestigationInput(text=text), text, {"language": "hinglish"}, has_image=False).language == "hi"

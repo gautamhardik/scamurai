@@ -27,10 +27,24 @@ def cmd_serve(args: argparse.Namespace, *, mode: str | None = None) -> None:
     settings = _settings(mode)
     host = args.host or settings.scamurai_host
     port = args.port or settings.scamurai_port
-    if host not in ("127.0.0.1", "localhost", "::1") and not settings.scamurai_access_token:
-        sys.exit("Refusing to listen on a public interface without SCAMURAI_ACCESS_TOKEN set.")
+    if host not in ("127.0.0.1", "localhost", "::1") and not (settings.scamurai_access_token or _has_tokens(settings)):
+        sys.exit("Refusing to listen on a public interface without access control. Create a user with "
+                 "`scamurai token create NAME`, or set SCAMURAI_ACCESS_TOKEN.")
+    setup_logging(settings.scamurai_log_level)
     print(f"\n  Scamurai ({settings.scamurai_mode} mode) → http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{port}\n")
-    uvicorn.run("scamurai.web.app:create_app", factory=True, host=host, port=port, log_level="warning")
+    uvicorn.run("scamurai.web.app:create_app", factory=True, host=host, port=port, log_level="warning",
+                proxy_headers=True, forwarded_allow_ips=settings.scamurai_trusted_proxies, server_header=False,
+                timeout_graceful_shutdown=180)  # let running checks finish; new ones are refused meanwhile
+
+
+def _has_tokens(settings) -> bool:
+    from scamurai.store import Store
+
+    store = Store(settings.db_path)
+    try:
+        return bool(store.token_list())
+    finally:
+        store.close()
 
 
 def _load_scenarios() -> list[dict]:
@@ -90,6 +104,7 @@ def cmd_check(args: argparse.Namespace) -> None:
         inp = validate_input(text=args.text, image=image, url=args.url, phone=args.phone, image_url=args.image_url,
                              lang=args.lang)
     store = Store(settings.db_path)
+    store.prune(retention_days=settings.scamurai_report_retention_days)
 
     async def emit(event: dict) -> None:
         if args.verbose:
@@ -138,6 +153,40 @@ def cmd_cache(args: argparse.Namespace) -> None:
     print(f"cleared {n} cached searches")
 
 
+def cmd_token(args: argparse.Namespace) -> None:
+    from scamurai.store import Store
+
+    store = Store(_settings().db_path)
+    if args.action == "create":
+        if not args.name:
+            sys.exit("usage: scamurai token create NAME [--daily N]")
+        token_id, token = store.token_create(args.name, args.daily)
+        print(f"id: {token_id}\ntoken: {token}\nGive it to {args.name} now: it can't be shown again.")
+    elif args.action == "revoke":
+        print("revoked" if args.name and store.token_revoke(args.name) else sys.exit("no active token with that id"))
+    else:
+        for t in store.token_list():
+            state = "revoked" if t["revoked_at"] else "active"
+            print(f"{t['id']}  {state:<8} {t['name']}  daily checks: {t['daily_checks'] or 'default'}")
+
+
+def cmd_backup(args: argparse.Namespace) -> None:
+    from scamurai.store import Store
+
+    if Path(args.path).exists():
+        sys.exit(f"{args.path} already exists")
+    Store(_settings().db_path).backup(args.path)
+    print(f"saved {args.path}")
+
+
+def cmd_feedback(args: argparse.Namespace) -> None:
+    from scamurai.store import Store
+
+    for r in Store(_settings().db_path).feedback_rows():
+        day = datetime.fromtimestamp(r["created_at"]).date()
+        print(f"{day}  {r['vote']:<6} {r['level']:<11} {r['score']:>3}  {r['scheme']:<26} {r['flags']}")
+
+
 def cmd_doctor(args: argparse.Namespace) -> None:
     import httpx
 
@@ -151,6 +200,13 @@ def cmd_doctor(args: argparse.Namespace) -> None:
 
         credits = asyncio.run(SerpClient(settings, Store(settings.db_path)).credits_left(0))
         print(f"SerpApi searches left: {credits}")
+    if settings.llm_configured:
+        try:
+            r = httpx.get("https://openrouter.ai/api/v1/key", timeout=20, headers={
+                "Authorization": "Bearer " + settings.openrouter_api_key.get_secret_value().strip()})
+            print(f"OpenRouter key accepted: {'yes' if r.status_code == 200 else f'NO (HTTP {r.status_code})'}")
+        except httpx.HTTPError as exc:
+            print(f"could not check the OpenRouter key: {type(exc).__name__}")
     try:
         models = {m["id"] for m in httpx.get("https://openrouter.ai/api/v1/models", timeout=20).json()["data"]}
         for m in dict.fromkeys(settings.scamurai_vision_models + settings.scamurai_text_models):
@@ -166,7 +222,7 @@ def main(argv: list[str] | None = None) -> None:
             sys.stderr.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
         except Exception:  # noqa: BLE001
             pass
-    setup_logging(os.environ.get("SCAMURAI_LOG_LEVEL", "WARNING"))
+    setup_logging(os.environ.get("SCAMURAI_LOG_LEVEL", "WARNING"))  # `serve` applies its own, chattier setting
     p = argparse.ArgumentParser(prog="scamurai", description="Scamurai — is this real?")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -196,6 +252,14 @@ def main(argv: list[str] | None = None) -> None:
 
     sub.add_parser("doctor", help="check configuration, quotas and model availability")
 
+    tk = sub.add_parser("token", help="manage who can use a deployed server")
+    tk.add_argument("action", choices=["create", "list", "revoke"])
+    tk.add_argument("name", nargs="?", help="a name for `create`, a token id for `revoke`")
+    tk.add_argument("--daily", type=int, help="checks per day for this user")
+    b = sub.add_parser("backup", help="copy the database, safe while the server runs")
+    b.add_argument("path")
+    sub.add_parser("feedback", help="list readers' votes on verdicts")
+
     args = p.parse_args(argv)
     if args.cmd == "serve":
         cmd_serve(args)
@@ -209,3 +273,9 @@ def main(argv: list[str] | None = None) -> None:
         cmd_cache(args)
     elif args.cmd == "doctor":
         cmd_doctor(args)
+    elif args.cmd == "token":
+        cmd_token(args)
+    elif args.cmd == "backup":
+        cmd_backup(args)
+    elif args.cmd == "feedback":
+        cmd_feedback(args)

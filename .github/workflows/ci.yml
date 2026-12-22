@@ -3,6 +3,11 @@ name: CI
 on:
   push:
   pull_request:
+  schedule:
+    - cron: "17 3 * * 1" # new advisories appear without any change here
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -11,12 +16,44 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with: { version: "0.11.19" }
       - name: Install
         run: uv sync --locked
       - name: Lint
         run: uv run ruff check src tests scripts
+      - name: Types
+        run: uv run mypy
       - name: Test (replay mode, no API keys or network needed)
-        run: uv run pytest -q
+        run: uv run pytest -q --cov=scamurai --cov-fail-under=80
+
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with: { version: "0.11.19" }
+      - name: Known vulnerabilities in locked packages
+        run: |
+          uv export --locked --no-dev --no-emit-project --format requirements-txt > requirements.txt
+          # CVE-2026-137940: no fix released; only affects Pillow's ImageMath, which Scamurai doesn't use
+          uvx pip-audit==2.10.1 -r requirements.txt --disable-pip --ignore-vuln CVE-2026-137940
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - name: Build the image and check that it starts
+        run: |
+          docker build -t scamurai .
+          docker run -d --name s -e SCAMURAI_MODE=replay -e SCAMURAI_ACCESS_TOKEN=ci-only scamurai
+          for i in $(seq 20); do [ "$(docker inspect -f '{{.State.Health.Status}}' s)" = healthy ] && exit 0; sleep 3; done
+          docker logs s; exit 1

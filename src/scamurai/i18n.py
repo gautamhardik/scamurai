@@ -165,7 +165,7 @@ FLAGS: dict[str, dict[Lang, tuple[str, str]]] = {
         "hi": ("ऐसी कोई नौकरी लिस्टेड नहीं",
                "Google Jobs पर {company} में {role_part}कोई लिस्टिंग नहीं मिली। असली नौकरियाँ आमतौर पर सार्वजनिक रूप से पोस्ट होती हैं।"),
         "hinglish": ("Aisi koi job listed nahi",
-                     "Google Jobs par {company} mein {role_part}koi listing nahi mili. Scamurai jobs aam taur par publicly post hoti hain."),
+                     "Google Jobs par {company} mein {role_part}koi listing nahi mili. Asli jobs aam taur par publicly post hoti hain."),
     },
     "address_mismatch": {
         "en": ("Address doesn't match {company_or}",
@@ -197,7 +197,7 @@ FLAGS: dict[str, dict[Lang, tuple[str, str]]] = {
         "hi": ("पहले फ़ीस भरने को कहता है",
                "असली कंपनियाँ नौकरी, लोन या इनाम देने से पहले कोई फ़ीस नहीं लेतीं।"),
         "hinglish": ("Pehle fees bharne ko kehta hai",
-                     "Scamurai companies job, loan ya inaam dene se pehle koi fees nahi leti."),
+                     "Asli companies job, loan ya inaam dene se pehle koi fees nahi leti."),
     },
     "threat_or_urgency": {
         "en": ("Uses pressure or threats", "Scammers create panic so you act before you can check."),
@@ -215,7 +215,54 @@ FLAGS: dict[str, dict[Lang, tuple[str, str]]] = {
         "hi": ("AI टूल्स के लिए छिपे निर्देश",
                "मैसेज में AI जाँच टूल्स को 'सुरक्षित' बताने वाला टेक्स्ट है। असली मैसेज ऐसा नहीं करते।"),
         "hinglish": ("AI tools ke liye chupe instructions",
-                     "Message mein AI checkers ko 'safe' batane wala text hai. Scamurai messages aisa nahi karte."),
+                     "Message mein AI checkers ko 'safe' batane wala text hai. Asli messages aisa nahi karte."),
+    },
+    "user_content_link": {
+        "en": ("Link isn't {org}'s own website",
+               "{domain} hosts pages and forms that anyone can create. {org} wouldn't collect your details there."),
+        "hi": ("लिंक {org} की अपनी वेबसाइट का नहीं है",
+               "{domain} पर कोई भी पेज या फ़ॉर्म बना सकता है। {org} वहाँ आपकी जानकारी नहीं माँगेगा।"),
+        "hinglish": ("Link {org} ki apni website ka nahi hai",
+                     "{domain} par koi bhi page ya form bana sakta hai. {org} wahan aapki details nahi maangega."),
+    },
+    "user_content_link:generic": {
+        "en": ("Link is a page anyone can create",
+               "{domain} hosts pages and forms that anyone can create, so the address doesn't show who is behind it."),
+        "hi": ("लिंक ऐसे पेज का है जिसे कोई भी बना सकता है",
+               "{domain} पर कोई भी पेज या फ़ॉर्म बना सकता है, इसलिए पते से पता नहीं चलता कि इसके पीछे कौन है।"),
+        "hinglish": ("Link aise page ka hai jise koi bhi bana sakta hai",
+                     "{domain} par koi bhi page ya form bana sakta hai, isliye address se pata nahi chalta ki iske peeche kaun hai."),
+    },
+    "app_install_request": {
+        "en": ("Asks you to install an app from a message",
+               "Apps sent in messages (APK files) can read your SMS and OTPs and empty your account. Banks and government "
+               "offices publish apps only on the Play Store or App Store."),
+        "hi": ("मैसेज से ऐप इंस्टॉल करवाता है",
+               "मैसेज में भेजे गए ऐप (APK फ़ाइल) आपके SMS और OTP पढ़कर खाता खाली कर सकते हैं। बैंक और सरकारी दफ़्तर ऐप सिर्फ़ "
+               "Play Store या App Store पर देते हैं।"),
+        "hinglish": ("Message se app install karwata hai",
+                     "Message mein bheje gaye app (APK file) aapke SMS aur OTP padhkar account khaali kar sakte hain. Bank aur "
+                     "sarkari offices apps sirf Play Store ya App Store par dete hain."),
+    },
+    "secrecy_request": {
+        "en": ("Tells you to keep it secret", "Scammers isolate people so nobody can warn them. Talk to someone you trust."),
+        "hi": ("किसी को न बताने को कहता है", "ठग लोगों को अलग-थलग करते हैं ताकि कोई उन्हें सावधान न कर सके। किसी भरोसेमंद व्यक्ति से बात करें।"),
+        "hinglish": ("Kisi ko na batane ko kehta hai",
+                     "Thag logon ko akela karte hain taaki koi unhe warn na kar sake. Kisi bharosemand insaan se baat karein."),
+    },
+    "sensitive_data_request": {
+        "en": ("Asks for ID or bank details",
+               "Aadhaar, bank or card details sent over a message or form can be used to steal money or your identity."),
+        "hi": ("पहचान पत्र या बैंक की जानकारी माँगता है",
+               "मैसेज या फ़ॉर्म से भेजी गई आधार, बैंक या कार्ड की जानकारी से पैसे या पहचान चुराई जा सकती है।"),
+        "hinglish": ("ID ya bank details maangta hai",
+                     "Message ya form se bheji gayi Aadhaar, bank ya card details se paise ya pehchaan churayi ja sakti hai."),
+    },
+    "url_shortener:redirect": {
+        "en": ("Link forwards to another website", "The link starts at {domain} but sends you on to a different site."),
+        "hi": ("लिंक दूसरी वेबसाइट पर भेजता है", "लिंक {domain} से शुरू होता है लेकिन आपको किसी दूसरी वेबसाइट पर ले जाता है।"),
+        "hinglish": ("Link doosri website par bhejta hai",
+                     "Link {domain} se shuru hota hai lekin aapko kisi doosri website par le jaata hai."),
     },
     "suspicious_tld": {
         "en": ("Unusual website ending ({tld})",
@@ -242,6 +289,14 @@ FLAGS: dict[str, dict[Lang, tuple[str, str]]] = {
                "वीडियो लाइक करने, होटल रेट करने या ‘टास्क’ पूरे करने के पैसे — टास्क स्कैम ऐसे ही शुरू होता है: पहले छोटी कमाई, फिर बड़ी रकम के लिए पैसे जमा करवाए जाते हैं।"),
         "hinglish": ("Likes ya ‘tasks’ ke badle paise",
                      "Videos like karne, hotels rate karne ya ‘tasks’ ke paise — task scam aise hi shuru hota hai: pehle chhoti kamai, phir badi rakam ke liye paise jama karwaye jaate hain."),
+    },
+    "too_good_to_be_true:investment": {
+        "en": ("Promises returns no investment can guarantee",
+               "Nobody can honestly promise such returns. Fake trading groups show made-up profits, then block withdrawals."),
+        "hi": ("ऐसे मुनाफ़े का वादा जिसकी गारंटी कोई नहीं दे सकता",
+               "ईमानदारी से कोई ऐसे मुनाफ़े का वादा नहीं कर सकता। नकली ट्रेडिंग ग्रुप झूठा मुनाफ़ा दिखाते हैं, फिर पैसे निकालने नहीं देते।"),
+        "hinglish": ("Aise returns ka vaada jiski guarantee koi nahi de sakta",
+                     "Imaandari se koi aise returns ka vaada nahi kar sakta. Fake trading groups jhootha profit dikhate hain, phir paise nikaalne nahi dete."),
     },
     "phone_on_official_site": {
         "en": ("Number is listed on {official}", "{phone} appears on the official website {official}."),
@@ -310,6 +365,7 @@ HEADLINES: dict[Lang, dict[str, str]] = {
         "SUSPICIOUS:mixed": "Mixed evidence: some details check out with {target}, others look like a scam.",
         "LOW_RISK": "We found no major warning signs in what we could check.",
         "LOW_RISK:trust": "We found no major warning signs, and {official} confirms the details we checked.",
+        "UNVERIFIED:partial": "{official} confirms part of this message, but not every number, link or request in it. Don't rely on the unconfirmed parts.",
         "UNVERIFIED": "We couldn't find enough evidence to say whether this is genuine.",
     },
     "hi": {
@@ -322,6 +378,7 @@ HEADLINES: dict[Lang, dict[str, str]] = {
         "SUSPICIOUS:mixed": "मिले-जुले सबूत: कुछ बातें {target} से मेल खाती हैं, कुछ धोखे जैसी लगती हैं।",
         "LOW_RISK": "जो हम जाँच पाए, उसमें कोई बड़ा चेतावनी संकेत नहीं मिला।",
         "LOW_RISK:trust": "कोई बड़ा चेतावनी संकेत नहीं मिला, और {official} हमारी जाँची गई जानकारी की पुष्टि करता है।",
+        "UNVERIFIED:partial": "{official} इस मैसेज के कुछ हिस्से की पुष्टि करता है, लेकिन हर नंबर, लिंक या माँग की नहीं। जिनकी पुष्टि नहीं हुई, उन पर भरोसा न करें।",
         "UNVERIFIED": "यह असली है या नहीं, यह कहने के लिए पर्याप्त सबूत नहीं मिले।",
     },
     "hinglish": {
@@ -334,6 +391,7 @@ HEADLINES: dict[Lang, dict[str, str]] = {
         "SUSPICIOUS:mixed": "Mixed saboot: kuch baatein {target} se match karti hain, kuch scam jaisi lagti hain.",
         "LOW_RISK": "Jo hum check kar paaye, usmein koi bada warning sign nahi mila.",
         "LOW_RISK:trust": "Koi bada warning sign nahi mila, aur {official} check ki gayi details confirm karta hai.",
+        "UNVERIFIED:partial": "{official} is message ke kuch hisse ko confirm karta hai, par har number, link ya maang ko nahi. Jo confirm nahi hua, us par bharosa na karein.",
         "UNVERIFIED": "Yeh asli hai ya nahi, yeh kehne ke liye kaafi saboot nahi mile.",
     },
 }
@@ -351,6 +409,9 @@ RECS: dict[str, dict[Lang, str]] = {
     "dont_click": {"en": "Don't click the link or open any attachment.",
                    "hi": "लिंक पर क्लिक न करें और कोई अटैचमेंट न खोलें।",
                    "hinglish": "Link par click na karein aur koi attachment na kholein."},
+    "dont_install": {"en": "Don't install the app. If you already have, turn on airplane mode, uninstall it and call your bank.",
+                     "hi": "ऐप इंस्टॉल न करें। अगर कर लिया है, तो एयरप्लेन मोड चालू करें, ऐप हटाएँ और अपने बैंक को कॉल करें।",
+                     "hinglish": "App install na karein. Agar kar liya hai, to airplane mode on karein, app hatayein aur apne bank ko call karein."},
     "dont_call": {"en": "Don't call or reply to the number in the message.",
                   "hi": "मैसेज में दिए नंबर पर कॉल या जवाब न करें।",
                   "hinglish": "Message mein diye number par call ya reply na karein."},
@@ -374,7 +435,7 @@ RECS: dict[str, dict[Lang, str]] = {
                   "hinglish": "Koi bhi bank ya sarkari office kabhi aapka OTP, PIN ya password nahi maangta."},
     "no_fee_jobs": {"en": "Genuine employers never charge a fee for a job.",
                     "hi": "असली कंपनियाँ नौकरी के लिए कभी फ़ीस नहीं लेतीं।",
-                    "hinglish": "Scamurai companies job ke liye kabhi fees nahi leti."},
+                    "hinglish": "Asli companies job ke liye kabhi fees nahi leti."},
     "buy_official": {"en": "Buy from the brand's official store or a well-known marketplace.",
                      "hi": "ब्रांड के आधिकारिक स्टोर या जानी-मानी वेबसाइट से ही खरीदें।",
                      "hinglish": "Brand ke official store ya jaani-maani website se hi kharidein."},
@@ -423,7 +484,7 @@ def flag_text(signal_id: str, detail: str | None, lang: Lang, facts: dict[str, A
     title, expl = FLAGS[key].get(lang) or FLAGS[key]["en"]
     ui = UI[lang]
     facts = dict(facts)
-    facts.setdefault("category_label", CATEGORY_LABEL[lang].get(facts.get("category"), facts.get("category") or ""))
+    facts.setdefault("category_label", CATEGORY_LABEL[lang].get(str(facts.get("category")), facts.get("category") or ""))
     facts["basis_label"] = ui["lens"] if facts.get("basis") == "lens" else ui["shopping"]
     facts["role_part"] = fmt(ui["role_part"], facts) if facts.get("role") else ""
     facts["official_part"] = fmt(ui["official_part"], facts) if facts.get("official") else ""

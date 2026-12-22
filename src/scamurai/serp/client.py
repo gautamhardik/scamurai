@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import logging
@@ -25,6 +26,7 @@ import serpapi
 from scamurai.config import Settings
 from scamurai.ingest.images import PreparedImage
 from scamurai.logs import log_event, redact
+from scamurai.metrics import METRICS
 from scamurai.store import Store
 
 log = logging.getLogger("scamurai.serp")
@@ -79,6 +81,12 @@ class Budget:
     live: int = 0
     cache_hits: int = 0
     quota_exhausted: bool = False
+
+
+@dataclass
+class _Shared:
+    task: asyncio.Task[SerpOutcome]
+    waiters: int = 0
 
 
 def _norm_q(value: str) -> str:
@@ -139,7 +147,9 @@ class SerpClient:
         self.recordings = recordings
         self._sem = asyncio.Semaphore(settings.scamurai_serp_concurrency)
         self._credits: tuple[float, int | None] = (0.0, None)
-        self._inflight: dict[str, asyncio.Future[SerpOutcome]] = {}
+        self._credits_stale = False
+        self._credits_lock = asyncio.Lock()
+        self._inflight: dict[str, _Shared] = {}
 
     @property
     def _key(self) -> str | None:
@@ -163,38 +173,56 @@ class SerpClient:
             extra = image.sha256 if image else hashlib.sha256((image_url or "").encode()).hexdigest()
         key = cache_key(engine, full, extra)
 
-        if key in self._inflight:  # same query twice in one investigation → one request
-            return await asyncio.shield(self._inflight[key])
-        fut: asyncio.Future[SerpOutcome] = asyncio.get_running_loop().create_future()
-        self._inflight[key] = fut
-        try:
-            outcome = await self._search(engine, full, key, budget, image, image_url)
-            if recorder is not None and outcome.status in ("done", "no_results"):
-                recorder.add(key, engine, full, outcome.data)
-            fut.set_result(outcome)
-            return outcome
-        except BaseException as exc:
-            fut.set_exception(exc)
-            raise
-        finally:
-            self._inflight.pop(key, None)
-            if not fut.done():
-                fut.cancel()
+        # The same query at the same time, from one check or several, is one request. It runs in its own task, so a
+        # caller that is cancelled or times out leaves the others' search alone; the last one out cancels it.
+        while True:
+            shared = self._inflight.get(key)
+            mine = shared is None
+            if shared is None:
+                shared = _Shared(asyncio.create_task(self._search(engine, full, key, budget, image, image_url)))
+                self._inflight[key] = shared
+                shared.task.add_done_callback(functools.partial(self._finished, key, shared))
+            shared.waiters += 1
+            try:
+                outcome = await asyncio.shield(shared.task)
+            finally:
+                shared.waiters -= 1
+                if shared.waiters == 0 and not shared.task.done():
+                    self._forget(key, shared)
+                    shared.task.cancel()
+            if mine or not outcome.status.startswith("skipped_"):
+                break
+            await asyncio.sleep(0)  # the other check ran out of its own budget, not of ours: search for ourselves
+        if recorder is not None and outcome.status in ("done", "no_results"):
+            recorder.add(key, engine, full, outcome.data)
+        return outcome
+
+    def _finished(self, key: str, shared: _Shared, _task: asyncio.Task[SerpOutcome]) -> None:
+        self._forget(key, shared)
+
+    def _forget(self, key: str, shared: _Shared) -> None:
+        if self._inflight.get(key) is shared:
+            del self._inflight[key]
 
     async def credits_left(self, max_age_s: float = 600) -> int | None:
         if self.replay or not self._key:
             return None
         ts, value = self._credits
-        if time.time() - ts < max_age_s and value is not None:
-            return value
-        try:
-            async with httpx.AsyncClient(timeout=10) as client:
-                r = await client.get("https://serpapi.com/account.json", params={"api_key": self._key})
-            value = int(r.json().get("total_searches_left")) if r.status_code == 200 else None
-        except Exception:  # noqa: BLE001 — informational only
-            value = None
-        self._credits = (time.time(), value)
-        return value
+        if time.time() - ts < (max_age_s if value is not None and not self._credits_stale else min(60, max_age_s)):
+            return value  # a failed lookup is remembered for a minute too, so it can't be used to hammer SerpApi
+        async with self._credits_lock:
+            if self._credits[0] != ts:  # another request refreshed it while this one waited
+                return self._credits[1]
+            try:
+                async with httpx.AsyncClient(timeout=10) as client:
+                    r = await client.get("https://serpapi.com/account.json", params={"api_key": self._key})
+                fresh = int(r.json().get("total_searches_left")) if r.status_code == 200 else None
+            except Exception:  # noqa: BLE001 — informational only
+                fresh = None
+            # When the lookup fails, keep the last known balance (less what was spent since): the reserve still holds.
+            self._credits_stale = fresh is None
+            self._credits = (time.time(), fresh if fresh is not None else self._credits[1])
+            return self._credits[1]
 
     # ------------------------------------------------------------------ internals
     async def _search(
@@ -229,15 +257,13 @@ class SerpClient:
             return SerpOutcome("skipped_budget", key=key)
         if not self._key:
             return SerpOutcome("failed", error="serpapi_not_configured", key=key)
-        if self.store.usage_get()["serp_calls"] >= self.settings.scamurai_daily_search_cap:
-            budget.quota_exhausted = True
-            return SerpOutcome("skipped_quota", error="daily_cap", key=key)
+        budget.used += 1  # before the first await, so parallel searches can't all pass the check above
         credits = await self.credits_left()
         if credits is not None and credits <= self.settings.scamurai_min_credits_reserve:
+            budget.used -= 1
             budget.quota_exhausted = True
             return SerpOutcome("skipped_quota", error="credit_reserve", key=key)
 
-        budget.used += 1
         timeout = {
             "google_lens": self.settings.scamurai_lens_timeout_s,
             "google_jobs": self.settings.scamurai_jobs_timeout_s,
@@ -250,33 +276,42 @@ class SerpClient:
                 if budget.quota_exhausted:  # another search hit the quota while this one was queued
                     budget.used -= 1
                     return SerpOutcome("skipped_quota", key=key)
+                # Counted when sent, not when answered: SerpApi bills a search even if nobody waits for it any more.
+                if not self.store.usage_reserve_serp(self.settings.scamurai_daily_search_cap):
+                    budget.used -= 1
+                    budget.quota_exhausted = True
+                    return SerpOutcome("skipped_quota", error="daily_cap", key=key)
                 if engine == "google_lens":
                     if image is not None:
                         request["image_id"] = await self._upload(image, timeout)
                     elif image_url:
                         request["url"] = image_url
                     else:
-                        return SerpOutcome("failed", error="no_image", key=key)
+                        raise _Failed("no_image")
                 data = await self._call_with_retry(request, timeout)
         except _Quota:
             budget.quota_exhausted = True
+            self.store.usage_incr(serp=-1)
+            METRICS.inc("scamurai_searches_total", engine=engine, result="quota")
             log_event(log, "serp_quota", engine=engine)
             return SerpOutcome("skipped_quota", error="quota", key=key)
         except _Failed as exc:
+            if exc.reason.startswith(("http_", "serpapi_auth", "image_upload", "no_image")):
+                self.store.usage_incr(serp=-1)  # refused, so not billed
+            METRICS.inc("scamurai_searches_total", engine=engine, result="failed")
             log_event(log, "serp_failed", engine=engine, reason=exc.reason)
             return SerpOutcome("failed", error=exc.reason, key=key,
                                latency_ms=int((time.perf_counter() - started) * 1000))
 
         budget.live += 1
-        self.store.usage_incr(serp=1)
         if self._credits[1] is not None:
             self._credits = (self._credits[0], self._credits[1] - 1)
         trimmed = trim(engine, data)
         status = self._status_of(trimmed)
         if status in ("done", "no_results"):
             ttl_h = self.settings.scamurai_cache_ttl_hours or TTL_HOURS.get(engine, 24)
-            self.store.cache_put(key, engine, {k: v for k, v in params.items() if k not in _IGNORED_PARAMS},
-                                 trimmed, ttl_h * 3600)
+            self.store.cache_put(key, engine, trimmed, ttl_h * 3600)
+        METRICS.inc("scamurai_searches_total", engine=engine, result=status)
         latency = int((time.perf_counter() - started) * 1000)
         log_event(log, "serp_search", engine=engine, status=status, latency_ms=latency, cached=False)
         return SerpOutcome(status, trimmed, cached=False, latency_ms=latency, credits=1, key=key)
