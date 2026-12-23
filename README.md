@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/media/banner.png" alt="Scamurai: slices through scams" width="100%">
+  <img src="docs/media/banner.png" alt="Scamurai: a scam message cut in two. Don't pay. Don't click. Check first." width="100%">
 </p>
 
 <h1 align="center">Scamurai: is this real?</h1>
@@ -10,11 +10,15 @@
 
 <p align="center">
   <a href="https://github.com/gautamhardik/scamurai/actions/workflows/ci.yml"><img src="https://github.com/gautamhardik/scamurai/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/python-3.12-1f4e79" alt="Python 3.12">
-  <img src="https://img.shields.io/badge/tests-442%20passing-2ea44f" alt="442 tests passing">
-  <img src="https://img.shields.io/badge/SerpApi-6%20Google%20engines-8b5cf6" alt="SerpApi: 6 Google engines">
-  <img src="https://img.shields.io/badge/English%20%C2%B7%20%E0%A4%B9%E0%A4%BF%E0%A4%82%E0%A4%A6%E0%A5%80%20%C2%B7%20Hinglish-0ea5e9" alt="English, Hindi, Hinglish">
-  <img src="https://img.shields.io/badge/license-MIT-1f4e79" alt="License: MIT">
+  <img src="https://img.shields.io/badge/python-3.12-16130f" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/tests-758%20passing-2f7d5b" alt="758 tests passing">
+  <img src="https://img.shields.io/badge/SerpApi-6%20Google%20engines-d93a1f" alt="SerpApi: 6 Google engines">
+  <img src="https://img.shields.io/badge/English%20%C2%B7%20%E0%A4%B9%E0%A4%BF%E0%A4%82%E0%A4%A6%E0%A5%80%20%C2%B7%20Hinglish-27456b" alt="English, Hindi, Hinglish">
+  <img src="https://img.shields.io/badge/license-MIT-16130f" alt="License: MIT">
+</p>
+
+<p align="center">
+  <a href="https://scamurai-india.vercel.app"><b>▶ Try the live demo</b></a> (recorded examples, no sign-in)
 </p>
 
 <p align="center">
@@ -32,25 +36,25 @@
 
 > Scamurai doesn't classify a message from its wording. It checks the message's claims against the live web, and every warning links to its source.
 
-**At a glance**
-- **The problem:** fake electricity bills, KYC links, "digital arrest" threats, fake helplines, 90%-off deals and job offers with fees. Checking one properly takes about 15 minutes, so most people don't.
-- **What Scamurai does:**
-  - Reads the claims, from text or a Hindi screenshot.
-  - Checks them live with **6 Google engines via SerpApi** (Search, News, Lens, Shopping, Jobs, Maps).
-  - Scores the evidence with transparent rules; the AI never sets the score.
-- **Measured (version 0.1.0):** on 30 messages written by the developer and used while fixing bugs, 10/10 scams flagged and 0/10 false alarms ([details and caveats](#measured-results)). That is a regression check, not an accuracy figure.
-- **Why SerpApi matters:** without live search, the same messages give 5/10.
-- **Try it with no keys:** `uv sync && uv run scamurai demo` replays real recorded evidence offline.
-
 ## See it in action
 
 <p align="center">
-  <img src="docs/media/demo.webp" alt="Scamurai checking a fake SBI KYC text: live Google searches, then a High risk verdict of 87 with 7 warning signs" width="100%">
+  <img src="docs/media/demo.webp" alt="Scamurai checking a fake SBI KYC text: it reads the claims, runs four Google searches, then gives a High risk verdict of 91 with 7 warning signs" width="100%">
 </p>
 
-<p align="center"><sub>The real app, recorded live: a fake SBI KYC text, checked with live Google searches (the wait is sped up), comes back <b>High risk</b> with 7 sourced warning signs.</sub></p>
+<p align="center"><sub>The real app checking a fake SBI KYC text. The search evidence was recorded from live Google searches on 7 October 2026 and is replayed here, with the steps slowed down so you can read them.</sub></p>
 
-**Demo video (3 min, with voiceover):** _link added at submission_ · **Track:** Knowledge & Public Interest · **Built for:** SerpApi India Hackathon 2026
+## At a glance
+
+| | |
+|---|---|
+| **The problem** | Fake KYC links, electricity cut-offs, "digital arrest" threats, fake helplines and job fees. Checking one properly takes about 15 minutes, so most people don't. |
+| **What it does** | Reads the claims in a message, checks each one with **6 Google engines through SerpApi**, and scores the evidence with fixed rules. |
+| **What's different** | The AI only reads. It never decides the verdict, and every warning shows its source. |
+| **Measured** | On 60 blind messages, the rules alone (no AI, no search) flagged 13 of 30 scams, wrongly flagged 1 of 30 genuine messages and called no scam safe. On the 30 messages used while building it, the full version flagged 10 of 10 scams ([details](#measured-results)). |
+| **Try it, no keys** | [scamurai-india.vercel.app](https://scamurai-india.vercel.app), or `uv sync && uv run scamurai demo` |
+
+**Track:** Knowledge & Public Interest · **Built for:** SerpApi India Hackathon 2026
 
 ---
 
@@ -94,14 +98,14 @@ A language model reading the message alone can only guess. Live search finds the
 |---|---|
 | ![Hindi report for a fake electricity SMS](docs/screenshots/report-hindi.png) | ![A genuine SBI alert confirmed on SBI's own contact page](docs/screenshots/report-genuine.png) |
 | A Hindi screenshot gets a Hindi report, citing Times of India, Business Standard and Indian Express coverage of this scam. | A genuine SBI alert: the helpline is confirmed on SBI's own contact page, and the report says so with a link. |
-| ![A fake sneaker deal: Google Lens finds the product photo on real listings at ₹6,300–₹9,000](docs/screenshots/report-deal.png) | ![A fake Infosys job offer: High risk 91 with 7 warning signs](docs/screenshots/report-job.png) |
+| ![A fake sneaker deal: Google Lens finds the product photo on real listings at ₹6,300–₹9,000](docs/screenshots/report-deal.png) | ![A fake Infosys job offer: High risk 92 with 8 warning signs](docs/screenshots/report-job.png) |
 | A "₹1,499 Nike" deal: Google Lens finds the same photo on Myntra, Nike India and VegNonVeg at ₹6,300–₹9,000. | A fake job offer: a registration fee, a Gmail sender, a number Infosys doesn't list, and an "office" that Google Maps shows is residential. |
 
 ---
 
 ## How Scamurai uses SerpApi
 
-SerpApi supplies all of Scamurai's evidence. Without it, Scamurai could only look for wording patterns. Each engine answers one specific question:
+SerpApi supplies all of Scamurai's web evidence. Without it, Scamurai can only look for wording patterns, so it can't show who reported a number or what a product really costs. Each engine answers one specific question:
 
 | Engine | Question it answers | How Scamurai queries it | What it can prove |
 |---|---|---|---|
@@ -134,11 +138,11 @@ points = round(100 · (1 − Π (1 − wᵢ · cᵢ · (1 − 0.75 · trustᵢ))
 
 Confirmation counts **per item**. Quoting a bank's real helpline says nothing about the link, the second number or the OTP request next to it, so it can't lower their weight.
 
-Each signal has a fixed weight **w** and a confidence **c**. The confidence comes from its evidence, for example 0.60 / 0.80 / 0.95 for 1 / 2 / 3+ independent sites. There are 39 signals in four groups:
+Each signal has a fixed weight **w** and a confidence **c**. The confidence comes from its evidence, for example 0.60 / 0.80 / 0.95 for 1 / 2 / 3+ independent sites. There are 42 signals in four groups:
 
 - **Identity:** lookalike domain, official-domain mismatch, free-mail sender, punycode, helpline that is a personal mobile number, an authority collecting money to a personal UPI ID, a form or page anyone can create (Google Forms, Sites…) used in an organisation's name, a link to a bare IP address, a link written to dodge filters ("dot in", look-alike letters).
 - **Web evidence:** reported number, UPI ID or domain, reported scam pattern, price anomaly, reused photo, missing job listing, address mismatch, and others.
-- **Message patterns:** OTP or remote-access requests, app installs (APK files), requests for ID or bank details, "don't tell anyone", upfront fees, money demanded under threat of arrest ("digital arrest"), paid "tasks", threats, payment requests, hidden instructions aimed at AI tools, risky TLDs, and others.
+- **Message patterns:** OTP or remote-access requests, app installs (APK files), requests for ID or bank details, "don't tell anyone", upfront fees, money demanded under threat of arrest ("digital arrest"), a family emergency that needs money, "sent by mistake, send it back", a prize to claim by phone, paid "tasks", threats, payment requests, hidden instructions aimed at AI tools, risky TLDs, and others.
 - **Trust:** number on an official site, links to the official domain, matching job listing, Maps match, plausible price.
 
 **Gates that keep weak evidence from producing strong verdicts:**
@@ -147,7 +151,7 @@ Each signal has a fixed weight **w** and a confidence **c**. The confidence come
 - **G2:** If only message patterns fired, the score is capped at 55.
 - **G3:** If an official source confirms an entity that also has risk evidence (scammers spoof real helplines), the verdict is *Be careful – mixed evidence*.
 - **G4:** *No major warning signs* needs positive confirmation: an official page that shows the number, or links on the official domain. A real job listing isn't enough: it says nothing about who sent the message.
-- **G5:** It also needs **every** number, link, email and payment ID in the message to be confirmed, **no warning sign of any kind**, and nothing asked of the reader (pay, share a code, scan, install, click to update). Otherwise the verdict is *Couldn't verify*. A request for an OTP, a fee or an app install is never below *Be careful*.
+- **G5:** It also needs **every** number, link, email and payment ID in the message to be confirmed, **no warning sign of any kind**, nothing asked of the reader, and a text made up only of recognised notice sentences (a debit alert, a statement, a delivery update). Otherwise the verdict is *Couldn't verify*. A request for an OTP, a fee or an app install is never below *Be careful*.
 - **Coverage:** If too few checks finished, or nothing could be checked, the verdict is *Couldn't verify* rather than "safe".
 
 | Level | When |
@@ -201,11 +205,21 @@ Run it with `uv run python scripts/evaluate.py` (rules only, free) or add `--liv
 |---|---|---|
 | Scams flagged (*High risk* or *Be careful*) | **10/10** (6 high risk, 4 be careful) | 10/10 |
 | Genuine messages wrongly flagged | **0/10** | 0/10 |
-| Genuine messages positively confirmed (official page or domain) | 5/10 (the other 5: *Couldn't verify*) | 4/10 |
+| Genuine messages positively confirmed (official page or domain) | 5/10 (the other 5: *Couldn't verify*) | 1/10 |
 | Ambiguous messages kept at *Couldn't verify* | 10/10 | 10/10 |
 | SerpApi credits for all 30 | 42 (first run; re-runs hit the cache) | 0 |
 
-Both columns were measured on version 0.3.0 (23 December 2026); every message in the live run was read by the AI reader. Results: [`eval/results-live-0.3.0.json`](eval/results-live-0.3.0.json). Version 0.1.0 confirmed 6/10 genuine messages; 0.3.0 confirms 5/10 because *No major warning signs* now needs every part of a message to check out. The basic rules were tuned on these same messages, so expect less from them on new ones.
+The live column was measured on version 0.3.0 (23 December 2026), with every message read by the AI reader ([`eval/results-live-0.3.0.json`](eval/results-live-0.3.0.json)). It hasn't been repeated on 0.4.0. The rules-only column is from 0.4.0, which confirms fewer genuine messages on purpose: *No major warning signs* now needs the whole text to be a recognised notice, so a scam can't borrow a real helpline to look safe.
+
+**On messages it wasn't built around.** [`eval/blind.json`](eval/blind.json) holds 60 more messages, written without seeing the rules. With the rules alone (no AI, no search):
+
+| | Version 0.3.0 | Version 0.4.0 |
+|---|---|---|
+| Scams flagged | 10/30 | **13/30** |
+| Scams called safe | 0/30 | **0/30** |
+| Genuine messages wrongly flagged | 1/30 | **1/30** |
+
+The scams it doesn't flag come back as *Couldn't verify*. The AI reader and live search add evidence the rules can't see, but the full version hasn't been measured on this set yet. The rules are not tuned on it.
 
 **Read these numbers with care.** The set is small and hand-written by the developer, and it was used while fixing bugs, so it is not a held-out test. Its main job is catching false alarms: the live run found one (a genuine SBI debit alert scored *High risk*), and [docs/AUDIT.md](docs/AUDIT.md) explains the fix.
 
@@ -253,6 +267,9 @@ uv run scamurai feedback                                # verdicts readers voted
 
 ### Environment variables
 
+<details>
+<summary>All settings</summary>
+
 | Variable | Default | Purpose |
 |---|---|---|
 | `SERPAPI_API_KEY` | — | Live searches |
@@ -272,7 +289,9 @@ uv run scamurai feedback                                # verdicts readers voted
 | `SCAMURAI_MAX_QUEUED_INVESTIGATIONS` | `20` | Checks that may wait for a slot before new ones are refused |
 | `SCAMURAI_OPERATOR`, `SCAMURAI_OPERATOR_CONTACT` | — | Who runs this server, shown on the privacy page |
 | `SCAMURAI_LOG_LEVEL` | `INFO` | Server logs (JSON, no message content) |
-| `SCAMURAI_ACCESS_TOKEN` | — | One token shared by everyone. Prefer `scamurai token create`. |
+| `SCAMURAI_ACCESS_TOKEN` | — | One token shared by everyone, 16 characters or more. Prefer `scamurai token create`. |
+
+</details>
 
 ---
 
@@ -301,7 +320,7 @@ Everything runs in one process with one SQLite file and no build step. The LLM s
 
 ```
 src/scamurai/
-  cli.py                  serve · demo · check · record · cache · doctor
+  cli.py                  serve · demo · check · record · cache · doctor · token · backup · feedback
   config.py  store.py  logs.py  errors.py  models.py  i18n.py
   ingest/                 validation, image safety, redaction, regex extractors
   llm/                    OpenRouter client (cache, fallback models), grounded extraction
@@ -309,10 +328,11 @@ src/scamurai/
   serp/                   SerpApi client + per-engine normalizers
   investigate/            planner, evidence engine, checks, orchestrator
   risk/                   signal registry, engine, report builder
-  web/                    FastAPI app + static UI
+  web/                    FastAPI app + static UI (plain JS and WebGL, self-hosted fonts)
   demo/                   scenarios + recorded real SerpApi responses
-tests/                    unit · integration · e2e (442 tests, run offline)
-eval/                     30 labelled messages + results (scripts/evaluate.py)
+asgi.py                   entry point for hosting platforms that import the app
+tests/                    unit · integration · e2e (758 tests, run offline)
+eval/                     30 development messages, 60 blind messages, results (scripts/evaluate.py)
 ```
 
 ## Security and privacy
@@ -339,7 +359,7 @@ eval/                     30 labelled messages + results (scripts/evaluate.py)
 ## Testing
 
 ```bash
-uv run pytest -q          # 442 tests, no keys or network needed
+uv run pytest -q          # 758 tests, no keys or network needed
 ```
 
 - **Unit tests:** extraction and grounding, redaction, domain and lookalike analysis, message patterns in English, Hindi and Hinglish, risk-engine gates, and properties (adding risk never lowers the score, adding trust never raises it).
@@ -360,7 +380,7 @@ CI runs on Ubuntu and Windows, with type checks, a scan for known vulnerabilitie
 - **The weights are set by hand** and tuned on a small scenario suite and evaluation set, not learned from labelled data.
 - **Screenshot text comes from the AI's transcription.** Grounding checks values against it, so a digit the model misreads in a screenshot can still be searched.
 - **Live checks depend on free models.** Before model "thinking" was switched off for extraction, checks took a median of 23 s (90th percentile 65 s), mostly the AI reader. In single before/after comparisons, reasoning off cut a text read from 22 s to 3 s and a screenshot read from 68 s to about 13 s. Google Lens on a screenshot adds 15–45 s. Cached checks take milliseconds.
-- **Free AI models are slow and rate-limited** (often 15–45 s, 50 requests a day for the whole server). Without the AI, Scamurai falls back to rules-only extraction, which can't read screenshots.
+- **Free AI models are slow and rate-limited** (often 15–45 s, 50 requests a day for the whole server). Without the AI, Scamurai falls back to rules-only extraction, which can't read screenshots. On 23 December 2026 the free models refused every test screenshot ("service unavailable"), while text worked.
 - **Some details are Indian-specific:** the official-domain seed list covers 94 frequently impersonated organisations, mostly Indian, and other organisations are looked up live.
 - **It is not legal advice.** Scamurai reports evidence, not certainties.
 

@@ -71,6 +71,23 @@ Without the second, every visitor shares one rate limit
 (and ten wrong tokens from anyone block sign-in attempts for everyone for ten minutes). Never set it to a range you don't control: anyone in it can
 pretend to be any visitor. The proxy must pass the `Host` header through and must not buffer responses.
 
+## An open demo without sign-in
+
+`SCAMURAI_PUBLIC_DEMO=true` with `SCAMURAI_MODE=replay` lets anyone use the recorded examples. It needs no keys, searches nothing,
+saves nothing, and the page tells visitors that their own messages only get a basic check. It refuses to start in live mode.
+
+```
+SCAMURAI_MODE=replay
+SCAMURAI_PUBLIC_DEMO=true
+SCAMURAI_ALLOWED_HOSTS=<the public host name>
+SCAMURAI_OPERATOR=<your name>
+```
+
+- **Docker platforms:** the app listens on the platform's `PORT`. Give it at least 512 MB.
+- **Vercel:** it finds the app in `asgi.py`. Also set `SCAMURAI_DATA_DIR=/tmp/scamurai` and
+  `SCAMURAI_CLIENT_IP_HEADER=x-vercel-forwarded-for`. Don't run live mode there: it has no permanent disk, so access tokens and
+  daily limits would be forgotten.
+
 ## Before opening it to the public
 
 - `/privacy` describes what the software does. Set `SCAMURAI_OPERATOR` and `SCAMURAI_OPERATOR_CONTACT` so it says who you are, and have it checked against the

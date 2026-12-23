@@ -10,7 +10,16 @@ from collections.abc import Callable
 
 from scamurai.knowledge.normalize import same_length_view, strip_invisible
 
-_CARD = re.compile(r"\b(?:\d[ -]?){13,19}\b|\b\d{4}(?P<s>[ ._-]{1,3})\d{4}(?P=s)\d{4}(?P=s)\d{1,7}\b")
+# Digits in groups. Card numbers are looked for on group boundaries, so an expiry or CVV typed after one
+# doesn't hide it.
+_DIGIT_RUN = re.compile(r"\d+(?:[ \t\n._/-]{1,3}\d+)*")
+_CARD_SHAPES = ((4, 4, 4, 4), (4, 4, 4, 4, 3), (4, 6, 5), (4, 6, 4), (4, 4, 4, 1), (4, 4, 4, 2), (4, 4, 4, 3))
+# Secrets carried in a link's query string.
+_URL_SECRET = re.compile(
+    r"(?<=[?&#;])(?:otp|m?pin|upi_?pin|password|passwd|pwd|pass|passcode|cvv|cvc|card(?:_?n(?:o|umber))?|"
+    r"acc(?:t|ount)?(?:_?n(?:o|umber))?|aadhaa?r|pan)=(?P<v>[^&#\s\"'<>\[\]]+)", re.IGNORECASE)
+# What may sit between a secret's name and its value: "PIN:- 1234", "CVV no. is 123", "OTP = 4821".
+_SEP = r"(?:\s*(?:(?:\b(?:is|was|hai|tha|mera|meri|my|number|num|no)\b\.?)|है|था|नंबर|संख्या|->|[:=\-–—#>]))*\s*"
 # Grouped 4-4-4, or 12 digits right after the word Aadhaar. Any other bare 12-digit run must pass
 # Aadhaar's own checksum: it is more often a phone number with its 91 prefix, which must be kept.
 _AADHAAR = re.compile(r"\b[2-9]\d{3}(?P<s>[ ._-]{1,3})\d{4}(?P=s)\d{4}\b|"
@@ -35,19 +44,37 @@ _OTP_LATER = re.compile(rf"\b(?:it is|it's|its|number is|woh hai)\s*:?\s*{_DIGIT
 _OTP_USE = re.compile(rf"\buse\s+{_DIGITS}(?=\s+(?:to|as|for)\s+(?:log|sign|verify|otp))", re.IGNORECASE)
 _G_CODE = re.compile(r"\bG-(?P<v>\d{6})\b")
 _SECRET_NUMBER = re.compile(
-    r"(?:\b(?:cvv|cvc|(?:(?:atm|upi|debit card|card|mobile|m)[\s-]?)?pin(?![\s-]*code))|पिन(?!\s*कोड))"
-    r"\s*(?:number|no\.?|नंबर)?\s*(?:is|hai|है|:|=|-)?\s*(?P<v>\d(?:[ -]?\d){2,5})(?![\d]|[\s-]\d)", re.IGNORECASE)
+    r"(?:\b(?:cvv|cvc|(?:(?:atm|upi|debit card|card|mobile|m)[\s-]?)?pin(?![\s-]*code))|पिन(?!\s*कोड)|सीवीवी)"
+    + _SEP + r"(?P<v>\d(?:[ -]?\d){2,5})(?![\d]|[\s-]\d)", re.IGNORECASE)
+# "The OTP which I received on my mobile is 482913", and a code on its own right after it was mentioned.
+_OTP_STATED = re.compile(rf"{_CODE_WORD}[^\d.!?।\n]{{0,60}}?(?:\bis\b|\bwas\b|\bhai\b|है|:|=){_SEP}{_DIGITS}", re.IGNORECASE)
+_OTP_ALONE = re.compile(rf"{_CODE_WORD}[^\d\n]{{0,50}}?[.!?।]\s*{_DIGITS}(?=\s*(?:[.!।]|$))", re.IGNORECASE)
+_OTP_DECIMAL = re.compile(rf"{_CODE_WORD}{_SEP}(?<![\d.,/])(?P<v>\d{{4,8}})(?=\.\d)", re.IGNORECASE)
 _PASS_WORD = r"(?:\b(?:password|passcode|passwd|pwd)\b|\bpass(?=\s*[:=])|पासवर्ड)"
 # The whole value after "password is / : / -", to the end of the clause.
 _PASSWORD_SAID = re.compile(
-    rf"{_PASS_WORD}\s*(?:is\b|hai\b|है|:|=|->|-\s)(?!\s*:?\s*(?:(?:your|the|an?|same|not|required|incorrect|wrong|changed|"
-    r"expired|sent|ready|case|protected|removed)\b|\[))\s*:?\s*(?P<v>[^\s:\[][^\n]{0,59}?)(?=[.,;!?]+(?:\s|$)|\s+(?:and|aur)\s|\n|।|$)",
+    rf"{_PASS_WORD}(?:\s*(?:is\b|was\b|hai\b|tha\b|है|था|:|=|->|-(?=[\s:])))+(?!\s*:?\s*(?:(?:your|the|an?|same|not|required|"
+    r"incorrect|wrong|changed|reset|updated|successfully|expired|sent|ready|case|protected|removed)\b|\[))"
+    r"\s*:?\s*(?P<v>[^\s:\[\-][^\n]{0,59}?)(?=[.,;!?]+(?:\s|$)|\s+(?:and|aur)\s|\n|।|$)",
     re.IGNORECASE)
+# "mera password Rahulkumar hai": the value comes before the verb.
+_PASSWORD_HAI = re.compile(
+    rf"(?:\b(?:mera|meri|my)|मेरा)\s+(?:\w+\s+)?{_PASS_WORD}\s+(?!(?:kya|galat|sahi|yaad|change|reset|block|expire|bhool|"
+    r"nahi|wrong|incorrect|kaam|abhi|bhi|same)\b)(?P<v>[^\s,;.\[\]]{4,})(?=\s+(?:hai|tha|है|था)(?!\w))", re.IGNORECASE)
 # "my password hunter2": no "is", but the next word looks like a password.
 _PASSWORD_BARE = re.compile(rf"(?:{_PASS_WORD}|\b(?:net ?banking|login) id\b)[ \t]+"
                             r"(?P<v>(?=[^\s,;]*[\d@#$%^&*_])[^\s,;\[\]]{4,}?)(?=[.,;!?]*(?:\s|$))", re.IGNORECASE)
-_ACCOUNT = re.compile(r"(?:\ba/?c\b|\bacct\b|\baccount\b|खाता)\.?\s*(?:no\.?|number|num|नंबर)?\s*(?:is\b|:|-|=|है|hai\b)?"
-                      r"\s*:?\s*(?P<v>\d(?:[ -]?\d){8,17})(?!\d)", re.IGNORECASE)
+_ACCOUNT_WORD = r"(?:\ba/?c\b|\bacc(?:t|ount)?\b|खाता|खाते)"
+_ACCOUNT_DIGITS = r"(?<![\d+])(?P<v>\d(?:[ -]?\d){8,17})(?!\d)"
+# The account word and the number within a few words of each other, in either order.
+_ACCOUNT = re.compile(rf"{_ACCOUNT_WORD}(?P<g>(?:\bno\.|[^\d\n.!?।]){{0,30}}?){_ACCOUNT_DIGITS}", re.IGNORECASE)
+_ACCOUNT_AFTER = re.compile(
+    rf"{_ACCOUNT_DIGITS}(?=\s*(?:is\s+|hai\s+|है\s+)?(?:my|mera|meri|मेरा)\s+(?:[^\W\d]+\s+){{0,2}}?{_ACCOUNT_WORD})",
+    re.IGNORECASE)
+# A number after these belongs to them, not to the account mentioned before.
+_OTHER_NUMBER = re.compile(r"call|contact|helpline|phone|mobile|whats ?app|sms|msg|message|कॉल|फ़?ोन|संपर्क|"
+                           r"\b(?:ref|utr|txn|pnr|order|awb|tracking|aadhaa?r|upi)\b", re.IGNORECASE)
+_PHONE_LIKE = re.compile(r"(?:91[ -]?)?[6-9]\d{4}[ -]?\d{5}|1[89]\d{2}[ -]?\d{2,4}[ -]?\d{2,4}")
 _MONEY_BEFORE = re.compile(r"(?:₹|\brs\.?|\binr)\s*$", re.IGNORECASE)
 
 _VERHOEFF_D = [[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5], [2, 3, 4, 0, 1, 7, 8, 9, 5, 6],
@@ -77,6 +104,28 @@ def _verhoeff_ok(digits: str) -> bool:
     return c == 0
 
 
+def _card_spans(view: str) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    for run in _DIGIT_RUN.finditer(view):
+        groups = [(run.start() + g.start(), run.start() + g.end()) for g in re.finditer(r"\d+", run.group(0))]
+        i = 0
+        while i < len(groups):
+            start, end = groups[i]
+            sizes: list[tuple[int, tuple[int, ...]]] = [(1, (end - start,))] if 13 <= end - start <= 19 else []
+            sizes += [(len(shape), shape) for shape in _CARD_SHAPES]
+            for count, shape in sizes:
+                part = groups[i:i + count]
+                if len(part) != count or tuple(b - a for a, b in part) != shape:
+                    continue
+                digits = "".join(view[a:b] for a, b in part)
+                if digits[0] in "234568" and _luhn_ok(digits):
+                    spans.append((start, part[-1][1]))
+                    i += count - 1
+                    break
+            i += 1
+    return spans
+
+
 def redact_pii(text: str) -> tuple[str, list[str]]:
     kinds: list[str] = []
     text = strip_invisible(text)
@@ -97,24 +146,41 @@ def redact_pii(text: str) -> tuple[str, list[str]]:
             kinds.append(kind)
         text = "".join(out) + text[done:]
 
-    def not_card(m: re.Match[str], _: str) -> bool:
-        digits = re.sub(r"\D", "", m.group(0))
-        return not (13 <= len(digits) <= 19 and _luhn_ok(digits))
+    def cut_cards() -> None:
+        nonlocal text
+        for start, end in reversed(_card_spans(same_length_view(text))):
+            text = text[:start] + "[card number removed]" + text[end:]
+            kinds.append("card")
+
+    def not_account(m: re.Match[str], before: str) -> bool:
+        gap = m.groupdict().get("g") or ""
+        if _OTHER_NUMBER.search(gap) or _MONEY_BEFORE.search(before):
+            return True
+        # a mobile number is only an account number when nothing but "no. is :" stands between them
+        return bool(_PHONE_LIKE.fullmatch(m.group("v")) and not re.fullmatch(_SEP, gap, re.IGNORECASE))
 
     def not_aadhaar(m: re.Match[str], _: str) -> bool:
         return bool(re.match(r"91[6-9]", m.group(0))) or not _verhoeff_ok(m.group(0))
 
     def not_code(m: re.Match[str], before: str) -> bool:
-        return not 4 <= len(re.sub(r"\D", "", m.group("v"))) <= 8 or bool(_MONEY_BEFORE.search(before))
+        value = m.group("v")
+        if re.fullmatch(r"\d{1,2}[ -]\d{1,2}[ -](?:19|20)\d\d", value):
+            return True  # a date
+        return not 4 <= len(re.sub(r"\D", "", value)) <= 8 or bool(_MONEY_BEFORE.search(before))
 
-    cut(_ACCOUNT, "[account number removed]", "account")
-    cut(_CARD, "[card number removed]", "card", not_card)
+    cut(_URL_SECRET, "removed", "link_secret")
+    cut_cards()
+    cut(_ACCOUNT, "[account number removed]", "account", not_account)
+    cut(_ACCOUNT_AFTER, "[account number removed]", "account", not_account)
     cut(_AADHAAR, "[ID number removed]", "aadhaar")
     cut(_AADHAAR_BARE, "[ID number removed]", "aadhaar", not_aadhaar)
     cut(_PAN, "[PAN removed]", "pan")
     mentions_code = bool(re.search(_CODE_WORD, same_length_view(text), re.IGNORECASE))
     cut(_OTP_BEFORE, "[code removed]", "otp", not_code)
     cut(_OTP_AFTER, "[code removed]", "otp", not_code)
+    cut(_OTP_STATED, "[code removed]", "otp", not_code)
+    cut(_OTP_ALONE, "[code removed]", "otp", not_code)
+    cut(_OTP_DECIMAL, "[code removed]", "otp", not_code)
     cut(_OTP_USE, "[code removed]", "otp", not_code)
     if mentions_code:
         cut(_OTP_LATER, "[code removed]", "otp", not_code)
@@ -122,4 +188,5 @@ def redact_pii(text: str) -> tuple[str, list[str]]:
     cut(_SECRET_NUMBER, "[code removed]", "pin")
     cut(_PASSWORD_SAID, "[password removed]", "password")
     cut(_PASSWORD_BARE, "[password removed]", "password")
+    cut(_PASSWORD_HAI, "[password removed]", "password")
     return text, sorted(set(kinds))

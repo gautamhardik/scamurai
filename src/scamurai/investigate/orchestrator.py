@@ -30,9 +30,10 @@ from scamurai.investigate.checks import (
     verifiable_entities,
 )
 from scamurai.investigate.evidence import EvidenceBook
+from scamurai.knowledge.notices import only_notices
 from scamurai.knowledge.patterns import asks_something
 from scamurai.llm.client import LLMClient
-from scamurai.llm.extract import extract_claims
+from scamurai.llm.extract import extract_claims, off_loop
 from scamurai.logs import log_event
 from scamurai.models import CheckResult, ClaimGraph, InvestigationInput, ReportStats, RiskReport, SearchSpec
 from scamurai.risk.engine import evaluate
@@ -151,11 +152,14 @@ class Investigator:
 
         # ---------------------------------------------------------------- weigh
         await emit({"type": "stage", "name": "weigh", "status": "running"})
-        signals = enforce_citations(all_signals(ctx), book)
+        # Pure-Python text rules: a long message must not hold up other requests.
+        size = len(graph.haystack)
+        signals = enforce_citations(await off_loop(size, all_signals, ctx), book)
         check_list = list(checks.values())
         attempted = [c for c in check_list if c.status not in ("skipped_budget",)]
         completed = [c for c in attempted if c.status in ("done", "no_results")]
         coverage = (len(completed) / len(attempted)) if attempted else (1.0 if verifiable_entities(graph) else 0.0)
+        unexplained = await off_loop(size, _unexplained, graph)
         evaluation = evaluate(
             signals,
             coverage=coverage,
@@ -163,7 +167,7 @@ class Investigator:
             checks_with_results=sum(1 for c in completed if c.n_results > 0),
             independent_sources=independent_sources(signals, book),
             unconfirmed=len(unconfirmed_contacts(ctx, signals)) + unsearchable_contacts(graph.haystack),
-            asks=asks_something(graph.haystack),
+            asks=unexplained,
         )
         stats = ReportStats(
             searches_planned=len(check_list),
@@ -278,6 +282,13 @@ class Investigator:
             c.n_results = len(items)
             if c.n_results == 0:
                 c.status = "no_results"
+
+
+def _unexplained(graph: ClaimGraph) -> bool:
+    """Whether the message holds anything a confirmed number or link can't speak for: a request, an action the
+    reader found outside a routine notice, or a sentence that is not a routine notice."""
+    return (asks_something(graph.haystack) or not only_notices(graph.haystack)
+            or any(not only_notices(a.quote) for a in graph.actions))
 
 
 def _sig(engine: str, params: dict[str, str]) -> str:

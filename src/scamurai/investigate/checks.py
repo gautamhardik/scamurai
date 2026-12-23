@@ -24,7 +24,7 @@ from scamurai.knowledge.patterns import (
 )
 from scamurai.models import ClaimGraph, Entity, EvidenceItem, SearchSpec, Signal
 from scamurai.risk.engine import CONFIRMING
-from scamurai.risk.signals import ladder, make
+from scamurai.risk.signals import REGISTRY, ladder, make
 from scamurai.serp.client import SerpOutcome
 
 AUTHORITY_CATEGORIES = {"government", "utility", "bank", "telecom"}
@@ -542,10 +542,22 @@ def _iqr_filter(values: list[float]) -> list[float]:
 
 
 # =========================================================================== jobs & places
+# A salary credit or an interview reminder offers nothing; only an offer or a call for applicants is checked.
+_WORK_OFFER = re.compile(
+    r"\b(?:hiring|vacanc\w*|openings?|(?:you(?:'re| are| have been)? )?(?:selected|shortlisted)|offer letter|job offer|"
+    r"apply(?: now| here| today)?|applications? (?:are )?invited|walk[- ]?in|work from home|part[- ]time|joining|"
+    r"job|earn)\b|भर्ती|चयन|नौकरी|आवेदन|naukri", re.IGNORECASE)
+
+
+def _offers_work(text: str) -> bool:
+    return bool(_WORK_OFFER.search(text))
+
+
+
 def job_signals(ctx: Ctx) -> list[Signal]:
     g, book = ctx.graph, ctx.book
     out: list[Signal] = []
-    if g.scam_type != "job_offer":
+    if g.scam_type != "job_offer" or not _offers_work(g.haystack):
         return out
     company = g.first("company") or g.first("org")
     role = g.first("job_role")
@@ -618,6 +630,26 @@ def _sites(items: list[EvidenceItem], n: int = 3) -> str:
     return ", ".join(names[:n])
 
 
+# The reader's own number, or the person bringing a parcel: not a helpline anyone is asked to trust.
+_BYSTANDER = re.compile(r"(?:\byour (?:\w+ ){0,2}(?:number|no\.?)|\bdelivery (?:agent|partner|boy|executive)|\brider\b|"
+                        r"\bdriver\b|डिलीवरी एजेंट)[^\d\n]{0,25}$", re.IGNORECASE)
+_PARCEL_TROUBLE = re.compile(r"\b(?:held|stuck|hold|failed|pending|refund|kyc|block\w*|suspend\w*|disconnect\w*)\b|रुक|अटक|बंद",
+                             re.IGNORECASE)
+NUMBER_DOUBTS = {"helpline_is_mobile", "official_contact_mismatch"}
+
+
+def _drop_bystanders(ctx: Ctx, signals: list[Signal]) -> list[Signal]:
+    g = ctx.graph
+    if g.of("url") or _PARCEL_TROUBLE.search(g.haystack) or any(REGISTRY[s.id].category == "message" for s in signals):
+        return signals
+    bystanders = set()
+    for phone in g.of("phone"):
+        at = g.haystack.find(phone.raw)
+        if at >= 0 and _BYSTANDER.search(g.haystack[max(0, at - 50):at]):
+            bystanders.add(phone.id)
+    return [s for s in signals if not (s.id in NUMBER_DOUBTS and s.entity_ids and set(s.entity_ids) <= bystanders)]
+
+
 def all_signals(ctx: Ctx) -> list[Signal]:
     signals = (
         message_signals(ctx) + identity_signals(ctx) + phone_signals(ctx) + upi_signals(ctx) + domain_signals(ctx)
@@ -629,7 +661,7 @@ def all_signals(ctx: Ctx) -> list[Signal]:
         key = (s.id, tuple(sorted(s.entity_ids)))
         if key not in best or s.contribution > best[key].contribution:
             best[key] = s
-    out = list(best.values())
+    out = _drop_bystanders(ctx, list(best.values()))
     # News about a *kind* of scam is context, not evidence about this message: it only counts when the
     # message itself shows the scam's mechanics (a request, an identity mismatch, a report…). Otherwise a
     # genuine SBI alert would inherit every "SBI scam" headline. Urgency, a plain request to pay and

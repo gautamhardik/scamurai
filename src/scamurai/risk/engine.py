@@ -13,7 +13,8 @@ Gates keep weak evidence from producing strong verdicts:
   G4  LOW needs an official page listing the number, or links on the official domain. A real job listing,
       a Maps pin or a plausible price says nothing about who sent the message.
   G5  LOW also needs every number, link, email and payment ID in the message to be confirmed, no warning
-      sign of any kind, and nothing asked of the reader. Otherwise it is UNVERIFIED.
+      sign of any kind, nothing asked of the reader, and no text beyond a bare lookup or a routine notice.
+      Otherwise it is UNVERIFIED.
 """
 
 from __future__ import annotations
@@ -58,7 +59,7 @@ def evaluate(
     asks: bool = False,
 ) -> Evaluation:
     """`unconfirmed`: numbers, links, emails and payment IDs in the message that no official source confirmed.
-    `asks`: the message asks the reader to pay, hand something over, install, click or get in touch."""
+    `asks`: the message asks for something, or says more than a routine notice (see knowledge.notices)."""
     risk = [s for s in signals if s.polarity == "risk"]
     trust = [s for s in signals if s.polarity == "trust"]
     r = _noisy_or([s.contribution for s in risk])

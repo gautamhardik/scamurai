@@ -1,0 +1,11 @@
+.env
+.env.*
+data
+tests
+eval
+docs
+scripts
+deploy
+.github
+Dockerfile
+compose.yaml

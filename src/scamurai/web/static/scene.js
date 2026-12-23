@@ -222,7 +222,7 @@ export function createScene(canvas, { still = false } = {}) {
 
   const kick = () => { if (!raf && !dead) raf = requestAnimationFrame(draw); };
   const onPointer = (e) => { pointer = [(e.clientX / window.innerWidth) * 2 - 1, -((e.clientY / window.innerHeight) * 2 - 1)]; };
-  const onLost = (e) => { e.preventDefault(); dead = true; canvas.hidden = true; };
+  const onLost = (e) => { e.preventDefault(); dead = true; canvas.hidden = true; document.documentElement.classList.add("no-3d"); };
   if (!still) window.addEventListener("pointermove", onPointer, { passive: true });
   window.addEventListener("resize", kick);
   window.addEventListener("scroll", kick, { passive: true });
