@@ -1,0 +1,35 @@
+# Scamurai behind Caddy, which gets and renews the TLS certificate. See docs/DEPLOY.md.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    stop_grace_period: 190s # a restart waits for running checks to finish
+    environment:
+      SCAMURAI_ALLOWED_HOSTS: ${SCAMURAI_DOMAIN:?set SCAMURAI_DOMAIN in .env}
+      SCAMURAI_TRUSTED_PROXIES: 172.30.0.0/24 # only Caddy and this app are on this network
+    volumes: [data:/data]
+    networks: [web]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SCAMURAI_DOMAIN: ${SCAMURAI_DOMAIN}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    networks: [web]
+    depends_on: [app]
+volumes:
+  data:
+  caddy:
+networks:
+  web:
+    ipam:
+      config: [{ subnet: 172.30.0.0/24 }]

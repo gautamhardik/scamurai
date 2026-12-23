@@ -1,6 +1,6 @@
 // Scamurai front end. No framework, no innerHTML with data: everything is built with textContent.
-// Motion (flip words, vanish input, moving cards, tracing beam, gauge, meteors) is plain DOM/CSS and
-// switches off under prefers-reduced-motion.
+// Motion is plain DOM/CSS plus one WebGL scene (scene.js) behind the page. Everything switches off under
+// prefers-reduced-motion, and the page works the same without WebGL.
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -82,19 +82,22 @@ const T = {
     now: "What to do now", why: "Why", ok: "What checks out", checked: "What Scamurai checked", how: "How Scamurai decided",
     read: "What Scamurai read", sources: (n) => `${n} source${n === 1 ? "" : "s"}`, again: "Check another message",
     copy: "Copy summary", copied: "Copied", confidence: "Confidence", conf: { high: "High", medium: "Medium", low: "Low" },
-    points: "risk points",
+    points: "risk points", vote: "Was this verdict right?", right: "Yes", wrong: "No, it's wrong", thanks: "Thanks. Only your vote and the verdict were saved.",
+    del: "Delete this report", sure: "Delete for good?", deleted: "Report deleted",
   },
   hi: {
     now: "अब क्या करें", why: "क्यों", ok: "क्या सही निकला", checked: "Scamurai ने क्या जाँचा", how: "Scamurai ने कैसे तय किया",
     read: "Scamurai ने मैसेज से क्या पढ़ा", sources: (n) => `${n} स्रोत`, again: "दूसरा मैसेज जाँचें",
     copy: "सारांश कॉपी करें", copied: "कॉपी हो गया", confidence: "भरोसा", conf: { high: "ज़्यादा", medium: "मध्यम", low: "कम" },
-    points: "जोखिम अंक",
+    points: "जोखिम अंक", vote: "क्या यह नतीजा सही था?", right: "हाँ", wrong: "नहीं, गलत है", thanks: "धन्यवाद। सिर्फ़ आपका जवाब और नतीजा सेव हुआ।",
+    del: "यह रिपोर्ट मिटाएँ", sure: "हमेशा के लिए मिटाएँ?", deleted: "रिपोर्ट मिटा दी गई",
   },
   hinglish: {
     now: "Ab kya karein", why: "Kyun", ok: "Kya sahi nikla", checked: "Scamurai ne kya check kiya", how: "Scamurai ne kaise decide kiya",
     read: "Scamurai ne message se kya padha", sources: (n) => `${n} source`, again: "Doosra message check karein",
     copy: "Summary copy karein", copied: "Copy ho gaya", confidence: "Bharosa", conf: { high: "High", medium: "Medium", low: "Low" },
-    points: "risk points",
+    points: "risk points", vote: "Kya yeh result sahi tha?", right: "Haan", wrong: "Nahi, galat hai", thanks: "Shukriya. Sirf aapka vote aur result save hua.",
+    del: "Yeh report delete karein", sure: "Hamesha ke liye delete karein?", deleted: "Report delete ho gayi",
   },
 };
 
@@ -106,6 +109,7 @@ const SEVERITY = {
 const CAPS = {
   message_only_cap: "Capped at 55: only message patterns were found, no web evidence.",
   contradiction_cap: "Limited to “Be careful”: official confirmation conflicts with other evidence.",
+  partly_confirmed: "Not shown as “No major warning signs”: an official source confirms part of the message, but not every number, link or request in it.",
   gate_demotion: "High score, but no single strong piece of web evidence, so shown as “Be careful”.",
 };
 // The report's language switch. Every report carries its text in each language (built from the same evidence).
@@ -125,24 +129,188 @@ const PLACEHOLDERS = [
   "“Nike Air Jordan 1 at ₹1,499 only. 85% off, today only!”",
 ];
 
+// The page around the report: one language for everything the visitor reads before and during a check.
+const UI = {
+  en: {
+    waitRead: "Reading the message", weigh: "Weighing the evidence", checking: "Checking…",
+    running: "Reading the claims, then searching the live web", slow: "free AI models can take ~30 s…",
+    queued: "waiting for a free slot…", basic: "basic reading", nothing: "No phone, link or organisation found",
+    nothingToSearch: "Nothing in the message can be searched", cancel: "Cancel", results: (n) => `${n} result${n === 1 ? "" : "s"}`,
+    cached: "cached", noResults: "no results", limit: "skipped (search limit)", skipped: "skipped", failed: "couldn't run",
+    offline: "Couldn't reach Scamurai", offlineText: "Check that the server is running and try again.",
+    broken: "The check stopped before it finished", brokenText: "The connection to the server was lost. Nothing was decided about your message. Please try again.",
+    unfinished: "Scamurai couldn't finish this check", retryText: "Please try again.", again: "Try again", back: "Back",
+    wrong: "Something went wrong. Please try again.", empty: "Paste a message, add a screenshot, a link or a phone number.",
+    badType: "Scamurai can read PNG, JPG or WebP screenshots only.", tooBig: "That image is over 5 MB. Try a smaller screenshot.",
+    willRead: "The whole picture is sent to an AI service", yours: "Your screenshot", shot: "Screenshot", live: "Live", replay: "Replay",
+    left: (n) => `${n} searches left`,
+    replayText: "Replay mode: these examples run on evidence recorded from live SerpApi searches, so no keys are needed. Run `scamurai serve` for live checks.",
+    noKey: "SERPAPI_API_KEY is not set. Add it to .env, or run `scamurai demo` to try the recorded examples.",
+    badToken: "That access token isn't valid.", reconnecting: "connection lost, trying again…", chips: {},
+    tipHead: "While you wait",
+    tips: ["No bank, court or police officer will ever ask for your OTP or PIN.", "A real company never needs you to install an app to get a refund.",
+      "Look up helpline numbers yourself. Don't trust the one in the message.", "Being rushed is the warning sign. A genuine notice can wait an hour.",
+      "You enter a UPI PIN to pay, never to receive money.", "Lost money? Call 1930 within the first hour. It can still be frozen."],
+  },
+  hi: {
+    waitRead: "मैसेज पढ़ रहे हैं", weigh: "सबूत तौल रहे हैं", checking: "जाँच हो रही है…",
+    running: "पहले दावे पढ़ेंगे, फिर वेब पर खोजेंगे", slow: "मुफ़्त AI मॉडल को ~30 सेकंड लग सकते हैं…",
+    queued: "बारी का इंतज़ार…", basic: "सामान्य जाँच", nothing: "कोई फ़ोन, लिंक या संस्था नहीं मिली",
+    nothingToSearch: "मैसेज में खोजने लायक कुछ नहीं है", cancel: "रद्द करें", results: (n) => `${n} नतीजे`,
+    cached: "सेव किए हुए", noResults: "कोई नतीजा नहीं", limit: "छोड़ा (खोज सीमा)", skipped: "छोड़ा", failed: "नहीं हो सका",
+    offline: "Scamurai से संपर्क नहीं हो सका", offlineText: "देखें कि सर्वर चल रहा है, फिर दोबारा कोशिश करें।",
+    broken: "जाँच पूरी होने से पहले रुक गई", brokenText: "सर्वर से संपर्क टूट गया। आपके मैसेज के बारे में कोई फ़ैसला नहीं हुआ। कृपया दोबारा कोशिश करें।",
+    unfinished: "Scamurai यह जाँच पूरी नहीं कर सका", retryText: "कृपया दोबारा कोशिश करें।", again: "दोबारा कोशिश करें", back: "वापस",
+    wrong: "कुछ गड़बड़ हो गई। कृपया दोबारा कोशिश करें।", empty: "मैसेज पेस्ट करें, या स्क्रीनशॉट, लिंक या फ़ोन नंबर डालें।",
+    badType: "Scamurai सिर्फ़ PNG, JPG या WebP स्क्रीनशॉट पढ़ सकता है।", tooBig: "यह तस्वीर 5 MB से बड़ी है। छोटा स्क्रीनशॉट डालें।",
+    willRead: "पूरी तस्वीर एक AI सेवा को भेजी जाएगी", yours: "आपका स्क्रीनशॉट", shot: "स्क्रीनशॉट", live: "लाइव", replay: "रिकॉर्डेड",
+    left: (n) => `${n} खोजें बाकी`,
+    replayText: "रिकॉर्डेड मोड: ये उदाहरण पहले से रिकॉर्ड किए गए सबूतों पर चलते हैं।",
+    noKey: "SERPAPI_API_KEY सेट नहीं है, इसलिए वेब जाँच नहीं हो सकती।",
+    badToken: "यह एक्सेस टोकन सही नहीं है।", reconnecting: "संपर्क टूटा, फिर से कोशिश…",
+    tipHead: "जब तक जाँच चल रही है",
+    tips: ["कोई बैंक, अदालत या पुलिस अधिकारी आपसे OTP या PIN नहीं माँगता।", "असली कंपनी रिफंड के लिए कोई ऐप इंस्टॉल नहीं करवाती।",
+      "हेल्पलाइन नंबर खुद खोजें। मैसेज में दिए नंबर पर भरोसा न करें।", "जल्दबाज़ी करवाना ही खतरे का संकेत है। असली नोटिस एक घंटा रुक सकता है।",
+      "UPI PIN पैसे भेजने के लिए डाला जाता है, पाने के लिए कभी नहीं।", "पैसे चले गए? पहले घंटे में 1930 पर कॉल करें। रकम रोकी जा सकती है।"],
+    chips: { "Claims to be": "दावा", Company: "कंपनी", Phone: "फ़ोन", Link: "लिंक", Email: "ईमेल", "UPI ID": "UPI ID", Amount: "रकम",
+      Product: "प्रोडक्ट", Price: "कीमत", Role: "पद", Salary: "वेतन", Address: "पता", App: "ऐप" },
+    page: {
+      tag: "क्या यह असली है?", eyebrow: "SerpApi के ज़रिए Google की 6 सेवाओं से लाइव सबूत", heroSr: "क्या यह मैसेज असली है? Scamurai से पूछें।",
+      hero1: "क्या यह", hero2: "असली है?", hero3: "Scamurai से पूछें।",
+      lede: "मैसेज पेस्ट करें, स्क्रीनशॉट डालें या लिंक लिखें। Scamurai उसके दावों को वेब पर जाँचकर सबूत दिखाता है।",
+      textLabel: "संदिग्ध मैसेज", drop: "स्क्रीनशॉट यहाँ छोड़ें", link: "लिंक", phone: "फ़ोन नंबर", addShot: "स्क्रीनशॉट जोड़ें",
+      hide: "जानकारी छिपाएँ", maskTitle: "जानकारी छिपाएँ", maskDone: "यह तस्वीर इस्तेमाल करें", maskUndo: "पिछला हटाएँ", maskCancel: "रद्द करें",
+      maskText: "OTP, कार्ड नंबर या नाम जैसी निजी चीज़ों पर खींचें। तस्वीर भेजने से पहले वे आपके फ़ोन या कंप्यूटर पर ही काली हो जाती हैं।",
+      linkOrNumber: "लिंक या नंबर", check: "जाँच करें", signOut: "साइन आउट",
+      privacy: "स्क्रीनशॉट डालने से पहले OTP, पासवर्ड और कार्ड नंबर छिपा दें: पूरी तस्वीर एक AI सेवा को, और शॉपिंग डील में SerpApi को भी भेजी जाती है। मैसेज के नाम, नंबर और लिंक Google पर खोजे जाते हैं।",
+      privacyLink: "आपके मैसेज का क्या होता है", privacyFoot: "प्राइवेसी", examples: "असली जैसे उदाहरण आज़माएँ",
+      t01h: "दावे पढ़ता है", t01p: "किसके नाम से है, नंबर, लिंक, कीमत, नौकरी। टेक्स्ट या स्क्रीनशॉट से, हिंदी, English या Hinglish में।",
+      t02h: "लाइव जाँचता है", t02p: "SerpApi के ज़रिए Google Search, News, Lens, Shopping, Jobs और Maps पर।",
+      t03h: "सबूत दिखाता है", t03p: "हर चेतावनी के साथ उसका स्रोत: अख़बार, आधिकारिक पेज, शिकायत साइटें, लिस्टिंग।",
+      t04h: "नियम, AI का अंदाज़ा नहीं", t04p: "AI सिर्फ़ मैसेज पढ़ता है। नतीजा सबूतों के खुले हिसाब से आता है, और हर अंक आप देख सकते हैं।",
+      foot: "Scamurai एक रिसर्च प्रोटोटाइप है, जो SerpApi India Hackathon 2026 के लिए बना। यह सबूत बताता है, गारंटी नहीं।",
+      lost1: "ठगी में पैसे गए? कॉल करें", lost2: "या जाएँ", loginTitle: "साइन इन करें",
+      loginText: "यह सर्वर निजी है। आपको दिया गया एक्सेस टोकन डालें।", loginLabel: "एक्सेस टोकन", signIn: "साइन इन करें",
+      s1: "Google की खोज सेवाएँ", s2: "चेतावनी के संकेत जिन्हें यह देखता है", s3: "बैंक, कंपनियाँ और दफ़्तर जिन्हें यह पहचानता है",
+      s4: "भाषाएँ: हिंदी, English, Hinglish", howKicker: "यह कैसे काम करता है",
+      howLede: "AI सिर्फ़ आपका मैसेज पढ़ता है। जाँच Google पर होती है। नतीजा तय नियमों से आता है, और हर चेतावनी के साथ उसका स्रोत मिलता है, ताकि आप खुद देख सकें।", howTitle: "आपके और ठगी के बीच चार कदम",
+      sliceHint: "इस पर उँगली फेरें", c1: "पैसे न भेजें।", c2: "क्लिक न करें।", c3: "पहले जाँचें।", cBtn: "अभी मैसेज जाँचें",
+    },
+  },
+};
+const PAGE_EN = {}; // the markup's own English text, kept for switching back
+let U = UI.en;
+
+function setUiLang(code) {
+  U = UI[code] || UI.en;
+  state.ui = code === "hi" ? "hi" : "en";
+  document.documentElement.lang = state.ui;
+  for (const el of document.querySelectorAll("[data-i18n]")) {
+    const key = el.dataset.i18n;
+    PAGE_EN[key] ??= el.textContent;
+    el.textContent = U.page?.[key] ?? PAGE_EN[key];
+  }
+  for (const b of document.querySelectorAll("#ui-lang button")) b.setAttribute("aria-pressed", String(b.dataset.lang === state.ui));
+  try { localStorage.setItem("scamurai-lang", state.ui); } catch { /* storage blocked */ }
+  if (state.health) showHealth(state.health);
+}
+
+function firstUiLang() {
+  try { const saved = localStorage.getItem("scamurai-lang"); if (saved) return saved; } catch { /* storage blocked */ }
+  return (navigator.language || "").toLowerCase().startsWith("hi") ? "hi" : "en";
+}
+
+const checkLabel = (c) => (state.ui === "hi" && c.label_hi) || c.label;
+const chipLabel = (label) => U.chips[label] || label;
+function checkMeta(c) {
+  const cached = c.cached ? ` · ${U.cached}` : "";
+  return c.status === "done" ? U.results(c.n_results) + cached : c.status === "no_results" ? U.noResults + cached
+    : c.status === "skipped_quota" ? U.limit : c.status === "skipped_budget" ? U.skipped : U.failed;
+}
+
 // ------------------------------------------------------------------ state
-const state = { file: null, imageUrl: null, exampleId: null, health: null, controller: null, lastForm: null, busy: false, flipFit: null };
+const state = { file: null, imageUrl: null, exampleId: null, health: null, controller: null, lastForm: null, busy: false, flipFit: null, ui: "en", preview: null, mood: "idle" };
+let scene = null;
+
+// The 3D scene follows the check: calm at rest, fast while searching, then the verdict's colour and shape.
+function setMood(name) {
+  state.mood = name;
+  scene?.setMood(name);
+}
+
+async function initScene() {
+  const canvas = $("#scene");
+  const root = document.documentElement;
+  if (!canvas || navigator.connection?.saveData) { root.classList.add("no-3d"); return; }
+  try {
+    const { createScene } = await import("/static/scene.js");
+    scene = createScene(canvas, { still: REDUCED });
+  } catch { /* the page works without it */ }
+  if (!scene) { root.classList.add("no-3d"); canvas.hidden = true; return; }
+  canvas.classList.add("on");
+  scene.setMood(state.mood);
+}
 
 // ------------------------------------------------------------------ boot
 document.addEventListener("DOMContentLoaded", () => {
+  setUiLang(firstUiLang());
+  for (const b of document.querySelectorAll("#ui-lang button")) b.addEventListener("click", () => setUiLang(b.dataset.lang));
   bindForm();
+  bindLogin();
   bindPointerFx();
+  bindMotion();
+  initScene();
   flipWords($("#flip"), FLIP_WORDS);
   cyclePlaceholders();
-  loadHealth();
+  start();
+});
+
+async function start() {
+  if (!(await loadHealth())) return;
   loadExamples();
   openFromHash();
-});
+}
+
+// Servers with access tokens answer 401 until the visitor signs in.
+function askToSignIn() {
+  $("#mode-banner").hidden = true;
+  $("#status").replaceChildren();
+  $("#sign-out").hidden = true;
+  show("view-login");
+  $("#login-token").focus();
+}
+
+function bindLogin() {
+  $("#login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const error = $("#login-error");
+    error.hidden = true;
+    const body = new FormData(e.currentTarget);
+    let res = null;
+    try { res = await fetch("/api/login", { method: "POST", body }); } catch { /* offline */ }
+    if (!res?.ok) {
+      error.textContent = !res ? U.offlineText : res.status === 401 ? U.badToken : (await res.json().catch(() => ({}))).error?.message || U.wrong;
+      error.hidden = false;
+      return;
+    }
+    $("#login-token").value = "";
+    show("view-home");
+    start();
+  });
+  $("#sign-out").addEventListener("click", async () => {
+    try { await fetch("/api/logout", { method: "POST" }); } catch { /* offline */ }
+    clearForm();
+    history.replaceState(null, "", "/");
+    $("#view-report").replaceChildren();
+    askToSignIn();
+  });
+}
+
 window.addEventListener("hashchange", openFromHash);
 
 // Reports are stored locally for 7 days; #r=<id> reopens one (reload-safe, linkable on this machine).
 async function openFromHash() {
-  const m = location.hash.match(/^#r=([a-z0-9]{6,32})$/);
+  const m = location.hash.match(/^#r=([a-z0-9]{6,64})$/);
   if (!m) { if (!location.hash) show("view-home"); return; }
   try {
     const res = await fetch(`/api/investigations/${m[1]}`);
@@ -154,26 +322,23 @@ async function openFromHash() {
 async function loadHealth() {
   try {
     const res = await fetch("/api/health");
-    const j = await res.json();
-    state.health = j;
-    const status = $("#status");
-    status.replaceChildren();
-    const live = j.mode === "live";
-    status.append(h("span", { class: `pill ${live ? "live" : "replay"}`, title: live ? "Live web searches" : "Recorded evidence" },
-      h("span", { class: "dot" }), live ? "Live" : "Replay"));
-    if (live && j.serpapi && j.serpapi.credits_left !== null && j.serpapi.credits_left !== undefined) {
-      status.append(h("span", { class: "pill", title: "SerpApi searches left this month" }, `${j.serpapi.credits_left} searches left`));
-    }
-    if (!live) {
-      const b = $("#mode-banner");
-      b.textContent = "Replay mode: these examples run on evidence recorded from live SerpApi searches, so no keys are needed. Run `scamurai serve` for live checks.";
-      b.hidden = false;
-    } else if (!j.serpapi.configured) {
-      const b = $("#mode-banner");
-      b.textContent = "SERPAPI_API_KEY is not set. Add it to .env, or run `scamurai demo` to try the recorded examples.";
-      b.hidden = false;
-    }
+    if (res.status === 401) { askToSignIn(); return false; }
+    if (!res.ok) return true;
+    state.health = await res.json();
+    showHealth(state.health);
   } catch { /* health is informational */ }
+  return true;
+}
+
+function showHealth(j) {
+  const live = j.mode === "live";
+  const status = $("#status");
+  status.replaceChildren(h("span", { class: `pill ${live ? "live" : "replay"}` }, h("span", { class: "dot" }), live ? U.live : U.replay));
+  if (live && Number.isFinite(j.serpapi?.credits_left)) status.append(h("span", { class: "pill" }, U.left(j.serpapi.credits_left)));
+  const text = !live ? U.replayText : !j.serpapi?.configured ? U.noKey : "";
+  $("#mode-banner").textContent = text;
+  $("#mode-banner").hidden = !text;
+  $("#sign-out").hidden = !j.signed_in;
 }
 
 // Examples scroll past as a slow marquee (after Aceternity's "Infinite Moving Cards"). The second
@@ -291,7 +456,7 @@ function syncPlaceholder() {
 }
 
 // Pointer-driven light: the input card's glowing edge turns toward the cursor, cards get a
-// spotlight under it, and product cards tilt a little.
+// product and step cards tilt a little, and the main button leans toward it.
 function bindPointerFx() {
   const card = $("#form");
   let target = 0;
@@ -316,17 +481,130 @@ function bindPointerFx() {
       spot.style.setProperty("--mx", `${e.clientX - r.left}px`);
       spot.style.setProperty("--my", `${e.clientY - r.top}px`);
     }
-    const p = !REDUCED && e.target.closest?.(".product");
+    if (REDUCED || e.pointerType === "touch") return;
+    const p = e.target.closest?.(".product, .tilt");
     if (p) {
       const r = p.getBoundingClientRect();
-      p.style.setProperty("--ry", `${((e.clientX - r.left) / r.width - 0.5) * 14}deg`);
-      p.style.setProperty("--rx", `${(0.5 - (e.clientY - r.top) / r.height) * 14}deg`);
+      const max = p.classList.contains("tilt") ? 7 : 14;
+      p.style.setProperty("--ry", `${((e.clientX - r.left) / r.width - 0.5) * max}deg`);
+      p.style.setProperty("--rx", `${(0.5 - (e.clientY - r.top) / r.height) * max}deg`);
+    }
+    const m = e.target.closest?.(".cta-wrap"); // the main button leans toward the pointer
+    if (m) {
+      const r = m.getBoundingClientRect();
+      m.style.setProperty("--tx", `${((e.clientX - r.left) / r.width - 0.5) * 12}px`);
+      m.style.setProperty("--ty", `${((e.clientY - r.top) / r.height - 0.5) * 10}px`);
     }
   }, { passive: true });
   document.addEventListener("pointerout", (e) => {
-    const p = e.target.closest?.(".product");
+    const p = e.target.closest?.(".product, .tilt");
     if (p && !p.contains(e.relatedTarget)) { p.style.removeProperty("--rx"); p.style.removeProperty("--ry"); }
+    const m = e.target.closest?.(".cta-wrap");
+    if (m && !m.contains(e.relatedTarget)) { m.style.removeProperty("--tx"); m.style.removeProperty("--ty"); }
   });
+}
+
+// Scroll-driven motion: the progress bar, sections that rise into place, numbers that count up.
+function bindMotion() {
+  const bar = $("#scroll-bar");
+  const onScroll = () => {
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    bar.style.setProperty("--p", max > 0 ? Math.min(1, window.scrollY / max).toFixed(4) : "0");
+  };
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", onScroll);
+  onScroll();
+
+  $("#to-top").addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: REDUCED ? "auto" : "smooth" });
+    setTimeout(() => $("#text").focus({ preventScroll: true }), REDUCED ? 0 : 600);
+  });
+
+  bindSlice();
+
+  const fx = [...document.querySelectorAll(".fx")];
+  const countUp = (b) => {
+    const end = Number(b.dataset.count);
+    const t0 = performance.now();
+    const tick = (t) => {
+      const k = Math.min(1, (t - t0) / 1400);
+      b.textContent = String(Math.round(end * (1 - Math.pow(1 - k, 4))));
+      if (k < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    setTimeout(() => { b.textContent = String(end); }, 1600); // rAF pauses in background tabs
+  };
+  if (REDUCED || !("IntersectionObserver" in window)) { fx.forEach((e) => e.classList.add("in")); return; }
+  const io = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue;
+      en.target.classList.add("in");
+      const b = en.target.querySelector?.("[data-count]");
+      if (b) countUp(b);
+      io.unobserve(en.target);
+    }
+  }, { rootMargin: "0px 0px -8% 0px" });
+  fx.forEach((e, i) => { e.style.setProperty("--d", `${(i % 4) * 0.08}s`); io.observe(e); });
+}
+
+// The closing picture: a scam message cut in two (scam + samurai). It cuts by itself while on screen,
+// and a swipe across it cuts along the swipe.
+const SLICE_TEXTS = [
+  ["VK-SBIBNK", "Your account will be blocked today. Update KYC at sbi-kyc-update.in"],
+  ["+91 98765 01234", "Congratulations! You won ₹25 lakh in KBC. Pay ₹5,000 tax to claim."],
+  ["BSES-ALERT", "आपका बिजली कनेक्शन आज रात 9:30 बजे काट दिया जाएगा। तुरंत कॉल करें।"],
+  ["HR-INFOSYS", "Selected for work from home, ₹5,000/day. Pay ₹499 registration fee."],
+  ["CBI-NOTICE", "You are under digital arrest. Stay on video call and transfer ₹50,000."],
+];
+
+function bindSlice() {
+  const el = $("#slice");
+  if (!el) return;
+  let n = 0;
+  let busy = false;
+  let seen = false;
+  const fill = () => {
+    const [from, text] = SLICE_TEXTS[n % SLICE_TEXTS.length];
+    for (const s of el.querySelectorAll(".slice-from")) s.textContent = from;
+    for (const s of el.querySelectorAll(".slice-text")) s.textContent = text;
+  };
+  fill();
+  if (REDUCED) return;
+  const cut = async (angle) => {
+    if (busy) return;
+    busy = true;
+    el.style.setProperty("--a", `${angle.toFixed(1)}deg`);
+    el.classList.add("cut");
+    await sleep(1700);
+    el.classList.add("gone");
+    await sleep(650);
+    n++;
+    fill();
+    el.classList.add("fresh"); // the next message starts small and whole
+    el.classList.remove("cut", "gone");
+    await frame();
+    el.getBoundingClientRect(); // apply the starting state before easing back in
+    el.classList.remove("fresh");
+    await sleep(500);
+    busy = false;
+  };
+  let start = null;
+  el.addEventListener("pointerdown", (e) => { start = [e.clientX, e.clientY]; });
+  el.addEventListener("pointerup", (e) => {
+    if (!start) return;
+    const dx = e.clientX - start[0];
+    const dy = e.clientY - start[1];
+    start = null;
+    let a = Math.hypot(dx, dy) < 12 ? -18 + (Math.random() * 50 - 25) : (Math.atan2(dy, dx) * 180) / Math.PI;
+    if (a > 90) a -= 180;
+    if (a < -90) a += 180;
+    $(".slice-hint")?.remove(); // they found it
+    cut(Math.max(-70, Math.min(70, a)));
+  });
+  el.addEventListener("pointerleave", () => { start = null; });
+  if (!("IntersectionObserver" in window)) return;
+  new IntersectionObserver((entries) => { seen = entries.some((en) => en.isIntersecting); }, { threshold: 0.5 }).observe(el);
+  setInterval(() => { if (seen && !document.hidden && !busy) cut(-18 + (Math.random() * 60 - 30)); }, 5200);
 }
 
 // ------------------------------------------------------------------ form
@@ -336,6 +614,7 @@ function bindForm() {
   file.addEventListener("change", () => file.files[0] && setFile(file.files[0]));
   $("#pick-file").addEventListener("click", () => file.click()); // a real button, so it's keyboard-reachable
   $("#attach-remove").addEventListener("click", () => { state.file = null; state.imageUrl = null; file.value = ""; $("#attachment").hidden = true; });
+  $("#attach-hide").addEventListener("click", openMask);
   $("#toggle-extra").addEventListener("click", (e) => {
     const extra = $("#extra");
     extra.hidden = !extra.hidden;
@@ -359,15 +638,60 @@ function bindForm() {
 
 function setFile(f) {
   if (!f) return;
-  if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return formError("Scamurai can read PNG, JPG or WebP screenshots only.");
-  if (f.size > 5 * 1024 * 1024) return formError("That image is over 5 MB. Try a smaller screenshot.");
+  if (!/^image\/(png|jpeg|webp)$/.test(f.type)) return formError(U.badType);
+  if (f.size > 5 * 1024 * 1024) return formError(U.tooBig);
   state.file = f;
   state.imageUrl = null;
   formError(null);
-  showAttachment(URL.createObjectURL(f), f.name || "Screenshot", `${Math.round(f.size / 1024)} KB · will be read and checked`);
+  if (state.preview) URL.revokeObjectURL(state.preview);
+  state.preview = URL.createObjectURL(f);
+  showAttachment(state.preview, f.name || U.shot, `${Math.round(f.size / 1024)} KB · ${U.willRead}`);
+}
+
+// Black boxes are drawn here, in the browser: the original picture never leaves the device.
+async function openMask() {
+  if (!state.file) return;
+  const canvas = $("#mask-canvas");
+  const ctx = canvas.getContext("2d");
+  let bitmap;
+  try { bitmap = await createImageBitmap(state.file); } catch { return formError(U.badType); }
+  const boxes = [];
+  let start = null;
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const draw = (extra) => {
+    ctx.drawImage(bitmap, 0, 0);
+    ctx.fillStyle = "#000";
+    for (const b of extra ? [...boxes, extra] : boxes) ctx.fillRect(...b);
+  };
+  const at = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return [((e.clientX - r.left) * canvas.width) / r.width, ((e.clientY - r.top) * canvas.height) / r.height];
+  };
+  const box = (e) => { const [x, y] = at(e); return [Math.min(x, start[0]), Math.min(y, start[1]), Math.abs(x - start[0]), Math.abs(y - start[1])]; };
+  canvas.onpointerdown = (e) => { start = at(e); canvas.setPointerCapture(e.pointerId); };
+  canvas.onpointermove = (e) => { if (start) draw(box(e)); };
+  canvas.onpointerup = (e) => { if (!start) return; const b = box(e); start = null; if (b[2] > 3 && b[3] > 3) boxes.push(b); draw(); };
+  canvas.onpointercancel = () => { start = null; draw(); };
+  $("#mask-undo").onclick = () => { boxes.pop(); draw(); };
+  $("#mask-cancel").onclick = () => $("#mask").close();
+  $("#mask-done").onclick = () => {
+    draw();
+    const name = (state.file.name || "screenshot").replace(/\.\w+$/, "") + ".jpg";
+    $("#mask-done").disabled = true;
+    canvas.toBlob((blob) => {
+      $("#mask-done").disabled = false;
+      if (!blob) return; // stay open: closing would leave the unmasked picture attached
+      setFile(new File([blob], name, { type: "image/jpeg" }));
+      $("#mask").close();
+    }, "image/jpeg", 0.92);
+  };
+  draw();
+  $("#mask").showModal();
 }
 
 function showAttachment(src, name, meta) {
+  $("#attach-hide").hidden = !state.file;
   $("#attach-thumb").src = src;
   $("#attach-name").textContent = name;
   $("#attach-meta").textContent = meta;
@@ -393,7 +717,7 @@ async function submit() {
   const url = $("#url").value.trim();
   const phone = $("#phone").value.trim();
   if (!text && !url && !phone && !state.file && !state.imageUrl) {
-    return formError("Paste a message, add a screenshot, a link or a phone number.");
+    return formError(U.empty);
   }
   const fd = new FormData();
   if (text) fd.append("text", text);
@@ -402,8 +726,8 @@ async function submit() {
   if (state.file) fd.append("image", state.file, state.file.name || "screenshot.png");
   if (state.imageUrl) fd.append("image_url", state.imageUrl);
   if (state.exampleId) fd.append("example_id", state.exampleId);
-  fd.append("lang", "auto");
-  state.lastForm = { fd, text, preview: state.file ? URL.createObjectURL(state.file) : state.imageUrl };
+  fd.append("lang", state.ui === "hi" ? "hi" : "auto"); // English page: the report follows the message's language
+  state.lastForm = { fd, text, preview: state.file ? state.preview : state.imageUrl };
   state.submitting = true;
   try { await vanish(); } finally { state.submitting = false; }
   run(fd);
@@ -428,7 +752,7 @@ async function vanish() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
   ctx.textBaseline = "top";
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = "#000";
   const lines = wrapText(ctx, ta.value, w - padL - parseFloat(cs.paddingRight));
   const first = Math.floor(ta.scrollTop / lh);
   lines.slice(first, first + Math.ceil(ht / lh)).forEach((ln, i) => ctx.fillText(ln, padL, padT + i * lh + (lh - size) / 2));
@@ -438,7 +762,7 @@ async function vanish() {
   const gap = Math.max(1, Math.round(2 * dpr));
   for (let y = 0; y < canvas.height; y += gap) {
     for (let x = 0; x < canvas.width; x += gap) {
-      if (data[(y * canvas.width + x) * 4 + 3] > 110) pts.push({ x: x / dpr, y: y / dpr, r: 1.7, hue: 185 + (x / canvas.width) * 95 });
+      if (data[(y * canvas.width + x) * 4 + 3] > 110) pts.push({ x: x / dpr, y: y / dpr, r: 1.7 });
     }
   }
   ta.classList.add("vanishing");
@@ -457,9 +781,9 @@ async function vanish() {
           p.y += Math.random() * 2.4 - 1.2;
           p.r -= 0.05 + Math.random() * 0.06;
           if (p.r <= 0) continue;
-          ctx.fillStyle = `hsl(${p.hue} 90% 72%)`;
+          ctx.fillStyle = "#d93a1f";
         } else {
-          ctx.fillStyle = "#f4f4f6";
+          ctx.fillStyle = "#16130f";
         }
         alive++;
         ctx.fillRect(p.x, p.y, p.r, p.r);
@@ -489,12 +813,15 @@ function wrapText(ctx, text, maxW) {
 
 // ------------------------------------------------------------------ investigation stream
 function show(view) {
-  for (const id of ["view-home", "view-run", "view-report"]) $("#" + id).hidden = id !== view;
+  for (const id of ["view-home", "view-login", "view-run", "view-report"]) $("#" + id).hidden = id !== view;
+  $("#report-orb").hidden = view !== "view-report";
+  if (view === "view-home" || view === "view-login") setMood("idle");
   if (view === "view-home") { $("#text").classList.remove("vanishing"); $("#vanish").width = 0; state.flipFit?.(); }
+  scene?.refresh();
   window.scrollTo({ top: 0, behavior: REDUCED ? "auto" : "smooth" });
 }
 
-async function run(fd) {
+async function run(fd, retried = false) {
   const view = $("#view-run");
   const timeline = h("ol", { class: "timeline" });
   const card = h("div", { class: "card timeline-card" }, h("span", { class: "beam", "aria-hidden": "true" }), timeline);
@@ -524,79 +851,83 @@ async function run(fd) {
     progress();
   };
 
-  const cancel = h("button", { class: "btn ghost", type: "button", onclick: () => { state.controller?.abort(); show("view-home"); } }, "Cancel");
+  const cancel = h("button", { class: "btn ghost", type: "button", onclick: () => { state.controller?.abort(); show("view-home"); } }, U.cancel);
   view.replaceChildren(...[
     h("div", { class: "run-head" },
-      h("div", { class: "scanner", "aria-hidden": "true" }, icon("shield")),
-      h("div", {}, h("h2", { class: "shimmer", text: "Checking…" }), h("p", { class: "run-sub", text: "Reading the claims, then searching the live web" })),
+      h("div", { class: "scanner", "aria-hidden": "true", "data-orb": "1" }, icon("shield")),
+      h("div", {}, h("h2", { class: "shimmer", text: U.checking }), h("p", { class: "run-sub", text: U.running })),
       cancel),
     inputPreview(),
     card,
+    waitTip(),
   ].filter(Boolean));
-  addStep("read", "Reading the message", { status: "running" });
+  addStep("read", U.waitRead, { status: "running" });
   show("view-run");
+  setMood("scan");
   const slow = setTimeout(() => {
-    if (steps.read?.classList.contains("running")) setStep("read", "running", "free AI models can take ~30 s…");
+    if (steps.read?.classList.contains("running")) setStep("read", "running", U.slow);
   }, 8000);
   // A visible clock: free models can take a minute, and a still screen looks frozen.
   const sub = view.querySelector(".run-sub");
   const t0 = Date.now();
   const clock = setInterval(() => {
     if (!sub.isConnected) return clearInterval(clock);
-    sub.textContent = `Reading the claims, then searching the live web · ${Math.round((Date.now() - t0) / 1000)} s`;
+    sub.textContent = `${U.running} · ${Math.round((Date.now() - t0) / 1000)} s`;
   }, 1000);
 
-  state.controller = new AbortController();
+  const stop = () => { clearInterval(clock); clearTimeout(slow); };
+  const controller = new AbortController();
+  state.controller = controller;
   let res;
   try {
-    res = await fetch("/api/investigations", { method: "POST", body: fd, signal: state.controller.signal });
+    res = await fetch("/api/investigations", { method: "POST", body: fd, signal: controller.signal });
   } catch (err) {
-    clearInterval(clock);
+    stop();
     if (err.name === "AbortError") return;
-    return renderError("Couldn't reach Scamurai", "Check that the server is running and try again.");
+    return renderError(U.offline, U.offlineText);
   }
   if (!res.ok) {
-    clearInterval(clock);
+    stop();
+    if (res.status === 401) return askToSignIn();
     const j = await res.json().catch(() => ({}));
     show("view-home");
-    return formError(j.error?.message || "Something went wrong. Please try again.");
+    return formError(j.error?.message || U.wrong);
   }
 
   let weighAdded = false;
+  let finished = false; // a report or an error arrived; otherwise the stream was cut off
   const handle = (ev) => {
     switch (ev.type) {
       case "queued":
-        setStep("read", "running", "waiting for a free slot…"); break;
+        setStep("read", "running", U.queued); break;
       case "claims": {
         clearTimeout(slow);
         view.querySelector(".thumb.scan")?.classList.remove("scan");
-        setStep("read", "done", ev.extraction === "llm" ? "" : "basic reading");
-        const chips = h("div", { class: "claim-chips" }, (ev.chips || []).map((c) => h("span", { class: "claim" }, h("b", { text: c.label }), c.value)));
-        if (!ev.chips?.length) chips.append(h("span", { class: "claim" }, "No phone, link or organisation found"));
+        setStep("read", "done", ev.extraction === "llm" ? "" : U.basic);
+        const chips = h("div", { class: "claim-chips" }, (ev.chips || []).map((c) => h("span", { class: "claim" }, h("b", { text: chipLabel(c.label) }), c.value)));
+        if (!ev.chips?.length) chips.append(h("span", { class: "claim" }, U.nothing));
         steps.read.querySelector(".label").append(chips);
         break;
       }
       case "plan":
-        for (const c of ev.checks || []) addStep(c.id, c.label, { engine: c.engine });
-        if (!(ev.checks || []).length && !steps.none) addStep("none", "Nothing in the message can be searched", { status: "empty" });
+        for (const c of ev.checks || []) addStep(c.id, checkLabel(c), { engine: c.engine });
+        if (!(ev.checks || []).length && !steps.none) addStep("none", U.nothingToSearch, { status: "empty" });
         break;
       case "check": {
         if (ev.status === "running") { setStep(ev.id, "running"); break; }
-        const meta = ev.status === "done" ? `${ev.n_results} result${ev.n_results === 1 ? "" : "s"}${ev.cached ? " · cached" : ""}`
-          : ev.status === "no_results" ? `no results${ev.cached ? " · cached" : ""}`
-          : ev.status === "skipped_quota" ? "skipped (search limit)"
-          : ev.status === "skipped_budget" ? "skipped" : "couldn't run";
-        setStep(ev.id, ev.status === "done" ? "done" : ev.status === "no_results" ? "empty" : "failed", meta);
+        setStep(ev.id, ev.status === "done" ? "done" : ev.status === "no_results" ? "empty" : "failed", checkMeta(ev));
         break;
       }
       case "stage":
-        if (ev.name === "weigh" && !weighAdded) { weighAdded = true; addStep("weigh", "Weighing the evidence", { status: "running" }); }
+        if (ev.name === "weigh" && !weighAdded) { weighAdded = true; addStep("weigh", U.weigh, { status: "running" }); }
         if (ev.name === "weigh" && ev.status === "done") setStep("weigh", "done");
         break;
       case "report":
+        finished = true;
         renderReport(ev.report); break;
       case "error":
-        renderError("Scamurai couldn't finish this check", ev.message || "Please try again.", ev.retryable); break;
+        finished = true;
+        renderError(U.unfinished, ev.message || U.retryText, ev.retryable); break;
     }
   };
 
@@ -616,18 +947,39 @@ async function run(fd) {
       }
     }
   } catch (err) {
-    if (err.name !== "AbortError") renderError("The connection was interrupted", "Please try again.", true);
+    if (err.name === "AbortError") return;
   } finally {
-    clearInterval(clock);
+    stop();
   }
+  // The server restarted or the connection dropped: say so instead of showing "Checking…" for ever.
+  if (finished || controller.signal.aborted) return;
+  if (!retried) { // most often a restart: try once more by ourselves
+    setStep("read", "running", U.reconnecting);
+    await sleep(4000);
+    if (!controller.signal.aborted) return run(fd, true);
+    return;
+  }
+  renderError(U.broken, U.brokenText, true);
+}
+
+// Safety advice that changes every few seconds, so the wait isn't a blank screen.
+function waitTip() {
+  let i = Math.floor(Math.random() * U.tips.length);
+  const box = h("div", { class: "card wait-tip" }, h("span", { class: "kicker", text: U.tipHead }), h("p", { text: U.tips[i] }));
+  const timer = setInterval(() => {
+    if (!box.isConnected) return clearInterval(timer);
+    i = (i + 1) % U.tips.length;
+    box.lastChild.replaceWith(h("p", { text: U.tips[i] }));
+  }, 4500);
+  return box;
 }
 
 function inputPreview() {
   const lf = state.lastForm || {};
   if (!lf.text && !lf.preview) return null;
   return h("div", { class: "card input-preview" },
-    lf.preview ? h("div", { class: "thumb scan" }, h("img", { src: lf.preview, alt: "Your screenshot", referrerpolicy: "no-referrer" })) : null,
-    lf.text ? h("p", { text: lf.text }) : h("p", { text: "Screenshot" }));
+    lf.preview ? h("div", { class: "thumb scan" }, h("img", { src: lf.preview, alt: U.yours, referrerpolicy: "no-referrer" })) : null,
+    lf.text ? h("p", { text: lf.text }) : h("p", { text: U.shot }));
 }
 
 function engineTag(engine) {
@@ -640,9 +992,10 @@ function renderError(title, message, retryable = true) {
   view.replaceChildren(h("div", { class: "card error-card" },
     h("h2", { text: title }), h("p", { text: message }),
     h("div", { class: "report-actions" },
-      retryable && state.lastForm ? h("button", { class: "btn primary", type: "button", onclick: () => run(state.lastForm.fd) }, icon("refresh"), "Try again") : null,
-      h("button", { class: "btn ghost", type: "button", onclick: () => show("view-home") }, "Back"))));
+      retryable && state.lastForm ? h("button", { class: "btn primary", type: "button", onclick: () => run(state.lastForm.fd) }, icon("refresh"), U.again) : null,
+      h("button", { class: "btn ghost", type: "button", onclick: () => show("view-home") }, U.back))));
   show("view-report");
+  setMood("UNVERIFIED");
 }
 
 // ------------------------------------------------------------------ report motion
@@ -795,20 +1148,17 @@ function renderReport(r) {
     h("div", { class: "card checks" }, h("ol", { class: "timeline" },
       r.checks.length ? r.checks.map((c) => {
         const status = c.status === "done" ? "done" : c.status === "no_results" ? "empty" : "failed";
-        const meta = c.status === "done" ? `${c.n_results} result${c.n_results === 1 ? "" : "s"}${c.cached ? " · cached" : ""}`
-          : c.status === "no_results" ? "no results" : c.status === "skipped_quota" ? "skipped (search limit)"
-          : c.status === "skipped_budget" ? "skipped" : "couldn't run";
         return h("li", { class: `step ${status}` }, h("span", { class: "ic" }, status === "done" ? icon("check") : status === "empty" ? icon("dash") : icon("x")),
-          h("div", { class: "label" }, engineTag(c.engine), c.label), h("span", { class: "meta", text: meta }));
+          h("div", { class: "label" }, engineTag(c.engine), (r.language === "hi" && c.label_hi) || c.label), h("span", { class: "meta", text: checkMeta(c) }));
       }) : h("li", { class: "step empty" }, h("span", { class: "ic" }, icon("dash")), h("div", { class: "label", text: r.confidence_reason }), h("span"))))));
 
   const decided = reveal(h("section", { class: "section" }, h("details", { class: "card decided" },
     h("summary", {}, icon("chevron"), t.how),
     h("div", { class: "decided-body" },
-      h("p", {}, "Scamurai adds up independent pieces of evidence. Each has a fixed weight (w) and a confidence (c) based on how strong its sources are. The AI only reads the message; it never sets the score."),
+      h("p", {}, "Scamurai adds up independent pieces of evidence. Each has a fixed weight (w) and a confidence (c) based on how strong its sources are. Confirming one item, such as a real helpline, never lowers the weight of another. The AI only reads the message; it never sets the score."),
       h("div", { class: "formula-term" },
         h("div", { class: "term-bar" }, h("i"), h("i"), h("i"), h("span", { text: "scamurai · risk engine" })),
-        h("div", { class: "formula", text: `risk   = 1 − Π(1 − w·c)\ntrust  = 1 − Π(1 − w·c)\npoints = 100 · risk · (1 − 0.75 · trust) = ${r.score}` })),
+        h("div", { class: "formula", text: `trust  = 1 − Π(1 − w·c)   over confirmations of the same item\nrisk   = w · c · (1 − 0.75 · trust)\npoints = 100 · (1 − Π(1 − risk)) = ${r.score}` })),
       h("div", { class: "table-wrap" }, h("table", {},
         h("thead", {}, h("tr", {}, h("th", { text: "Signal" }), h("th", { class: "num", text: "w" }), h("th", { class: "num", text: "c" }), h("th", { class: "num", text: "w·c" }))),
         h("tbody", {}, r.flags.map((f) => h("tr", {},
@@ -822,7 +1172,7 @@ function renderReport(r) {
   const read = r.claims_summary.length ? reveal(h("section", { class: "section" }, h("details", { class: "card decided" },
     h("summary", {}, icon("chevron"), t.read),
     h("div", { class: "decided-body" }, h("div", { class: "claim-chips" },
-      r.claims_summary.map((c) => h("span", { class: "claim" }, h("b", { text: c.label }), c.value))))))) : null;
+      r.claims_summary.map((c) => h("span", { class: "claim" }, h("b", { text: chipLabel(c.label) }), c.value))))))) : null;
 
   const copyBtn = h("button", { class: "btn ghost", type: "button" }, icon("copy"), h("span", { text: t.copy }));
   copyBtn.addEventListener("click", async () => {
@@ -830,7 +1180,8 @@ function renderReport(r) {
   });
   const again = h("span", { class: "cta-wrap" }, h("button", { class: "btn primary", type: "button",
     onclick: () => { clearForm(); history.replaceState(null, "", "/"); show("view-home"); $("#text").focus(); } }, t.again, icon("arrow")));
-  const actions = reveal(h("div", { class: "report-actions" }, again, copyBtn));
+  const stored = state.health?.stores_reports !== false;
+  const actions = reveal(h("div", { class: "report-actions" }, again, copyBtn, stored ? deleteButton(r, t) : null));
 
   const llmDown = r.stats.extraction !== "llm" && (r.notes || []).some((n) => n.startsWith("llm:"));
   const notice = llmDown ? h("p", { class: "notice", text: r.mode === "replay"
@@ -840,9 +1191,44 @@ function renderReport(r) {
   const urgentFirst = r.level === "HIGH_RISK" || r.level === "SUSPICIOUS";
   const tools = langSwitch(r);
   view.replaceChildren(...[tools ? h("div", { class: "report-tools" }, tools) : null, verdict, urgentFirst ? todo : null, why, ok,
-    urgentFirst ? null : todo, checked, decided, read, actions].filter(Boolean));
+    urgentFirst ? null : todo, checked, decided, read, stored ? voteRow(r, t) : null, actions].filter(Boolean));
   show("view-report");
+  setMood(r.level);
   observeReveals(view);
+}
+
+// Votes are how wrong verdicts get noticed. They carry the verdict, never the message.
+function voteRow(r, t) {
+  const row = h("div", { class: "vote", role: "group", "aria-label": t.vote }, h("span", { text: t.vote }));
+  const send = async (vote) => {
+    const body = new FormData();
+    body.append("vote", vote);
+    try {
+      const res = await fetch(`/api/investigations/${r.id}/feedback`, { method: "POST", body });
+      if (res.ok) row.replaceChildren(h("span", { role: "status", text: t.thanks }));
+    } catch { /* offline: leave the buttons for another try */ }
+  };
+  row.append(h("button", { class: "btn ghost small", type: "button", onclick: () => send("right") }, t.right),
+    h("button", { class: "btn ghost small", type: "button", onclick: () => send("wrong") }, t.wrong));
+  return row;
+}
+
+function deleteButton(r, t) {
+  let armed = false;
+  const btn = h("button", { class: "btn ghost", type: "button" }, t.del);
+  btn.addEventListener("click", async () => {
+    if (!armed) { armed = true; btn.textContent = t.sure; btn.classList.add("danger"); return; }
+    try {
+      const res = await fetch(`/api/investigations/${r.id}`, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) return;
+    } catch { return; }
+    clearForm();
+    history.replaceState(null, "", "/");
+    $("#view-report").replaceChildren();
+    show("view-home");
+    formError(t.deleted);
+  });
+  return btn;
 }
 
 function flagCard(f, ev, t) {

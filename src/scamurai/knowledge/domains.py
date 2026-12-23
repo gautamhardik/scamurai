@@ -5,20 +5,40 @@ No network access: tldextract runs from its bundled public-suffix snapshot.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 import tldextract
 from rapidfuzz import fuzz
 from rapidfuzz.distance import Levenshtein
 
+from scamurai.knowledge.normalize import CONFUSABLES as _CONFUSABLES
+
 _DATA = Path(__file__).resolve().parent / "data"
 _EXTRACT = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
+# Knows shared hosts too ("sbi-kyc.vercel.app" is one customer's site, not vercel.app's).
+_EXTRACT_SHARED = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None, include_psl_private_domains=True)
+# Site builders missing from the public suffix list.
+_SITE_BUILDERS = {
+    "weebly.com", "wordpress.com", "godaddysites.com", "webflow.io", "carrd.co", "strikingly.com", "jimdosite.com",
+    "site123.me", "mystrikingly.com", "webnode.page", "yolasite.com", "ucraft.net", "zohosites.in",
+}
+# Pages, forms and files anyone can publish under a famous name. They never confirm who sent a message.
+USER_CONTENT_HOSTS = {
+    "docs.google.com", "sites.google.com", "drive.google.com", "script.google.com", "groups.google.com", "forms.gle",
+    "forms.office.com", "onedrive.live.com", "1drv.ms", "sway.office.com", "typeform.com", "jotform.com", "tally.so",
+    "notion.site", "canva.site", "linktr.ee", "dropbox.com", "wetransfer.com", "chat.whatsapp.com", "airtable.com",
+    "surveymonkey.com", "zohopublic.in", "zohopublic.com",
+}
+# Google serves other people's content on many subdomains: only these count as Google itself.
+_GOOGLE_OWN = {"google.com", "google.co.in", "accounts.google.com", "myaccount.google.com", "support.google.com",
+               "pay.google.com", "policies.google.com", "about.google.com"}
 
 SUSPICIOUS_TLDS = {
     "top", "xyz", "icu", "shop", "buzz", "click", "sbs", "cfd", "rest", "live", "online", "site",
@@ -34,12 +54,6 @@ FREE_MAIL = {
     "zoho.com", "icloud.com", "mail.com", "gmx.com", "tutanota.com",
 }
 _HOMOGLYPHS = str.maketrans({"0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a"})
-# Cyrillic/Greek letters that render like Latin ones (IDN homograph attacks).
-_CONFUSABLES = str.maketrans({
-    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j",
-    "ѕ": "s", "ԁ": "d", "ɡ": "g", "ո": "n", "ο": "o", "α": "a", "ν": "v", "κ": "k", "τ": "t",
-})
-
 
 # --------------------------------------------------------------------------- parsing
 def refang(text: str) -> str:
@@ -49,9 +63,27 @@ def refang(text: str) -> str:
     return text
 
 
+def _address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        if re.fullmatch(r"0x[0-9a-f]{1,8}|\d{8,10}", host):  # 0x7f000001, 3105124612
+            return ipaddress.ip_address(int(host, 0))
+        return ipaddress.ip_address(host)
+    except ValueError:
+        return None
+
+
+def is_ip(host: str) -> bool:
+    return _address(host) is not None
+
+
+def is_public_ip(host: str) -> bool:
+    address = _address(host)
+    return bool(address and address.is_global)
+
+
 def host_of(value: str) -> str | None:
     """Host from a URL or bare domain, lower-cased, without `www.`; IDNA labels kept as `xn--`."""
-    value = refang(value.strip()).strip("<>()[]{}\"'.,;")
+    value = refang(value.strip()).strip("<>()[]{}\"'.,;").replace("\\", "/")
     if not value:
         return None
     if "://" not in value:
@@ -60,7 +92,7 @@ def host_of(value: str) -> str | None:
         host = urlsplit(value).hostname
     except ValueError:
         return None
-    if not host or "." not in host:
+    if not host or ("." not in host and not is_ip(host)):
         return None
     try:
         host = host.encode("idna").decode("ascii")
@@ -75,6 +107,8 @@ _EXTRA_SUFFIXES = ("bank.in", "fin.in")
 
 
 def registrable(host: str) -> str | None:
+    if is_ip(host):
+        return host
     for sfx in _EXTRA_SUFFIXES:
         if host.endswith("." + sfx):
             labels = host[: -len(sfx) - 1].split(".")
@@ -82,7 +116,13 @@ def registrable(host: str) -> str | None:
     ext = _EXTRACT(host)
     if not ext.suffix or not ext.domain:
         return None
-    return f"{ext.domain}.{ext.suffix}"
+    base = f"{ext.domain}.{ext.suffix}"
+    if base in _SITE_BUILDERS and ext.subdomain:
+        return f"{ext.subdomain.split('.')[-1]}.{base}"
+    shared = _EXTRACT_SHARED(host)
+    if shared.domain and shared.suffix != ext.suffix:
+        return f"{shared.domain}.{shared.suffix}"
+    return base
 
 
 def suffix_of(host: str) -> str:
@@ -90,11 +130,49 @@ def suffix_of(host: str) -> str:
 
 
 def label_of(host: str) -> str:
-    return _EXTRACT(host).domain
+    """The part the owner chose: "sbi" in sbi.co.in, "sbi-kyc" in sbi-kyc.vercel.app."""
+    return (registrable(host) or "").split(".")[0]
 
 
 def is_valid_public_host(host: str) -> bool:
     return registrable(host) is not None
+
+
+def is_user_content(host: str) -> bool:
+    return host in USER_CONTENT_HOSTS or (registrable(host) or "") in USER_CONTENT_HOSTS
+
+
+def confirms_owner(host: str) -> bool:
+    """Whether a link on this host can prove it belongs to the organisation that owns the domain."""
+    reg = registrable(host)
+    if is_user_content(host):
+        return False
+    return host in _GOOGLE_OWN if reg in ("google.com", "google.co.in") else True
+
+
+def redirect_target(raw: str) -> str | None:
+    """Host a link forwards to ("google.com/url?q=https://evil.top"), when it's a different site."""
+    text = refang(raw.strip()).replace("\\", "/")
+    parts = urlsplit(text if "://" in text else "http://" + text)
+    own = registrable(host_of(text) or "")
+    candidates = [v for _, v in parse_qsl(parts.query)]
+    amp = re.match(r"^/amp/(?:s/)?(.+)", parts.path)
+    if amp:
+        candidates.append(amp.group(1))
+    nested = re.search(r"https?://.+", unquote(parts.path + "?" + parts.query), re.IGNORECASE)
+    if nested:
+        candidates.append(nested.group(0))
+    for value in candidates:
+        value = unquote(value).replace("\\", "/")
+        if value.startswith("//"):  # protocol-relative: "?next=//evil.example"
+            value = "http:" + value
+        if not re.match(r"^(https?://|[a-z0-9-]+(\.[a-z0-9-]+)+(/|$))", value, re.IGNORECASE):
+            continue
+        host = host_of(value)
+        reg = registrable(host) if host else None
+        if reg and reg != own:
+            return host
+    return None
 
 
 def defang(host: str) -> str:
@@ -228,7 +306,7 @@ def is_generic_org_name(name: str) -> bool:
 
 def org_for_domain(reg_domain: str) -> Org | None:
     for org in orgs():
-        if reg_domain in org.domains:
+        if reg_domain in org.domains or (org.key == "sbi" and reg_domain.endswith(".sbi")):  # .sbi is SBI's own TLD
             return org
     if reg_domain.endswith(".bank.in"):  # RBI-reserved: <bank>.bank.in belongs to that bank
         label = reg_domain[: -len(".bank.in")]
@@ -239,7 +317,9 @@ def org_for_domain(reg_domain: str) -> Org | None:
 
 
 def official_domains_for(org: Org) -> list[str]:
-    extra = [f"{t}.bank.in" for t in (org.key, *org.tokens)] if org.category == "bank" else []
+    """Banks are moving to the RBI-reserved .bank.in: guess the name only for a bank with none on the list."""
+    guess = org.category == "bank" and not any(d.endswith(".bank.in") for d in org.domains)
+    extra = [f"{t}.bank.in" for t in (org.key, *org.tokens)] if guess else []
     return list(dict.fromkeys([*org.domains, *extra]))
 
 
@@ -258,19 +338,39 @@ def _tokens(label: str) -> list[str]:
     return [t for t in re.split(r"[^a-z0-9]+|(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])", label) if t]
 
 
+# What scammers append to a brand ("flipkartsale", "hdfcbankkyc"). Other endings are ordinary names
+# ("amazonrainforest", "iphonehacks").
+_BRAND_FILLER = re.compile(
+    r"(?:kyc|re|sales?|offers?|care|supports?|help|line|log|in|verif(?:y|ication)|updates?|rewards?|refunds?|pay|payments?|"
+    r"secure|bank|india|online|net|customers?|services?|official|shop|store|deals?|discounts?|win|winner|lucky|draw|prizes?|"
+    r"gifts?|bonus|jobs?|careers?|hr|track(?:ing)?|deliver(?:y|ies)?|parcels?|post|app|apk|wallet|cash|back|accounts?|cards?|"
+    r"credit|loans?|alerts?|un|block(?:ed)?|claims?|free|festival|diwali|center|centre|desk|team|portal|web|site|links?|"
+    r"id|my|the|e|bills?|power|kendra|seva|partner|agent|\d)*"
+)
+
+
+def _imitates(part: str, token: str) -> bool:
+    if part == token:
+        return True
+    if len(token) <= 4 or not (part.startswith(token) or part.endswith(token)):
+        return False
+    rest = part[len(token):] if part.startswith(token) else part[: -len(token)]
+    return len(rest) <= 2 or bool(_BRAND_FILLER.fullmatch(rest))
+
+
 def brand_in_domain(host: str) -> Org | None:
     """Brand token embedded in a non-official domain, e.g. `sbi-kyc-update.in`, `flipkartsale.xyz`."""
     reg = registrable(host)
-    if not reg or org_for_domain(reg) or reg in _INFRA_DOMAINS:
+    ext = _EXTRACT(host)
+    base = f"{ext.domain}.{ext.suffix}"
+    if not reg or org_for_domain(reg) or org_for_domain(base) or is_bank_tld(host) or is_gov(host):
         return None
-    parts = _tokens(host.replace(".", "-"))
+    # On a shared host only the customer's part counts: "x.s3.amazonaws.com" isn't imitating Amazon.
+    shared = reg != base or base in _INFRA_DOMAINS
+    parts = _tokens((host[: -len(base)] if shared else host).replace(".", "-"))
     for org in orgs():
-        for token in org.tokens:
-            if len(token) <= 4:
-                if token in parts:
-                    return org
-            elif any(p == token or p.startswith(token) or p.endswith(token) for p in parts):
-                return org
+        if any(_imitates(p, token) for token in org.tokens for p in parts):
+            return org
     return None
 
 
@@ -281,7 +381,7 @@ _INFRA_DOMAINS = {"amazonaws.com", "googleusercontent.com", "googleapis.com", "g
 def lookalike_of(host: str) -> Org | None:
     """Typosquats of official labels: `amaz0n.in`, `paytrn.com`, `flipkarrt.com`."""
     reg = registrable(host)
-    if not reg or org_for_domain(reg):
+    if not reg or org_for_domain(reg) or is_bank_tld(host) or is_gov(host):
         return None
     label = label_of(unicode_host(host)).translate(_CONFUSABLES).translate(_HOMOGLYPHS)
     label = label.replace("rn", "m").replace("vv", "w")
@@ -290,6 +390,8 @@ def lookalike_of(host: str) -> Org | None:
             official_label = label_of(d)
             if len(official_label) < 5:
                 continue
-            if label == official_label or Levenshtein.distance(label, official_label) <= 1:
+            # One letter off is a typosquat for longer names only: "apply" isn't imitating "apple".
+            if label == official_label or (len(official_label) >= 6 and label[:1] == official_label[:1]
+                                           and Levenshtein.distance(label, official_label) <= 1):
                 return org
     return None

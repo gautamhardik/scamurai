@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/gautamhardik/scamurai/actions/workflows/ci.yml"><img src="https://github.com/gautamhardik/scamurai/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/python-3.12-1f4e79" alt="Python 3.12">
-  <img src="https://img.shields.io/badge/tests-277%20passing-2ea44f" alt="277 tests passing">
+  <img src="https://img.shields.io/badge/tests-442%20passing-2ea44f" alt="442 tests passing">
   <img src="https://img.shields.io/badge/SerpApi-6%20Google%20engines-8b5cf6" alt="SerpApi: 6 Google engines">
   <img src="https://img.shields.io/badge/English%20%C2%B7%20%E0%A4%B9%E0%A4%BF%E0%A4%82%E0%A4%A6%E0%A5%80%20%C2%B7%20Hinglish-0ea5e9" alt="English, Hindi, Hinglish">
   <img src="https://img.shields.io/badge/license-MIT-1f4e79" alt="License: MIT">
@@ -38,7 +38,7 @@
   - Reads the claims, from text or a Hindi screenshot.
   - Checks them live with **6 Google engines via SerpApi** (Search, News, Lens, Shopping, Jobs, Maps).
   - Scores the evidence with transparent rules; the AI never sets the score.
-- **Measured:** on 30 test messages, **10/10 scams flagged and 0/10 false alarms on genuine messages** from SBI, IRCTC, Amazon and others ([details](#measured-results)).
+- **Measured (version 0.1.0):** on 30 messages written by the developer and used while fixing bugs, 10/10 scams flagged and 0/10 false alarms ([details and caveats](#measured-results)). That is a regression check, not an accuracy figure.
 - **Why SerpApi matters:** without live search, the same messages give 5/10.
 - **Try it with no keys:** `uv sync && uv run scamurai demo` replays real recorded evidence offline.
 
@@ -128,16 +128,17 @@ SerpApi supplies all of Scamurai's evidence. Without it, Scamurai could only loo
 The LLM only reads the message. The score comes from fixed, documented rules:
 
 ```
-risk   = 1 − Π (1 − wᵢ · cᵢ)      over risk signals   (independent warning signs add up)
-trust  = 1 − Π (1 − vⱼ · cⱼ)      over trust signals  (official confirmation)
-points = round(100 · risk · (1 − 0.75 · trust))     → risk points, not a probability
+trustᵢ = 1 − Π (1 − vⱼ · cⱼ)               over trust signals about the same item as warning sign i
+points = round(100 · (1 − Π (1 − wᵢ · cᵢ · (1 − 0.75 · trustᵢ))))    → risk points, not a probability
 ```
 
-Each signal has a fixed weight **w** and a confidence **c**. The confidence comes from its evidence, for example 0.60 / 0.80 / 0.95 for 1 / 2 / 3+ independent sites. There are 33 signals in four groups:
+Confirmation counts **per item**. Quoting a bank's real helpline says nothing about the link, the second number or the OTP request next to it, so it can't lower their weight.
 
-- **Identity:** lookalike domain, official-domain mismatch, free-mail sender, punycode, helpline that is a personal mobile number, an authority collecting money to a personal UPI ID.
+Each signal has a fixed weight **w** and a confidence **c**. The confidence comes from its evidence, for example 0.60 / 0.80 / 0.95 for 1 / 2 / 3+ independent sites. There are 39 signals in four groups:
+
+- **Identity:** lookalike domain, official-domain mismatch, free-mail sender, punycode, helpline that is a personal mobile number, an authority collecting money to a personal UPI ID, a form or page anyone can create (Google Forms, Sites…) used in an organisation's name, a link to a bare IP address, a link written to dodge filters ("dot in", look-alike letters).
 - **Web evidence:** reported number, UPI ID or domain, reported scam pattern, price anomaly, reused photo, missing job listing, address mismatch, and others.
-- **Message patterns:** OTP or remote-access requests, upfront fees, money demanded under threat of arrest ("digital arrest"), paid "tasks", threats, payment requests, hidden instructions aimed at AI tools, risky TLDs, and others.
+- **Message patterns:** OTP or remote-access requests, app installs (APK files), requests for ID or bank details, "don't tell anyone", upfront fees, money demanded under threat of arrest ("digital arrest"), paid "tasks", threats, payment requests, hidden instructions aimed at AI tools, risky TLDs, and others.
 - **Trust:** number on an official site, links to the official domain, matching job listing, Maps match, plausible price.
 
 **Gates that keep weak evidence from producing strong verdicts:**
@@ -145,14 +146,15 @@ Each signal has a fixed weight **w** and a confidence **c**. The confidence come
 - **G1:** *High risk* requires either one strong identity or web signal (c ≥ 0.6 and w·c ≥ 0.25) or a critical request (OTP or PIN, an upfront fee, or money demanded under threat of arrest). The absence of results alone can never make something high risk.
 - **G2:** If only message patterns fired, the score is capped at 55.
 - **G3:** If an official source confirms an entity that also has risk evidence (scammers spoof real helplines), the verdict is *Be careful – mixed evidence*.
-- **G4:** *No major warning signs* needs positive confirmation: an official page listing the number, a link on the official domain, or a real job listing (a trust signal with w·c ≥ 0.3). Searches that merely returned something prove nothing.
+- **G4:** *No major warning signs* needs positive confirmation: an official page that shows the number, or links on the official domain. A real job listing isn't enough: it says nothing about who sent the message.
+- **G5:** It also needs **every** number, link, email and payment ID in the message to be confirmed, **no warning sign of any kind**, and nothing asked of the reader (pay, share a code, scan, install, click to update). Otherwise the verdict is *Couldn't verify*. A request for an OTP, a fee or an app install is never below *Be careful*.
 - **Coverage:** If too few checks finished, or nothing could be checked, the verdict is *Couldn't verify* rather than "safe".
 
 | Level | When |
 |---|---|
 | **High risk** | 65+ points and G1 satisfied |
 | **Be careful** | 35–64 points, or a high score demoted by G1 or G3 |
-| **No major warning signs** | Under 35 points, checks completed and positive confirmation (G4). The report adds "doesn't guarantee it's genuine". |
+| **No major warning signs** | Under 35 points, checks completed and everything confirmed (G4, G5). The report adds "doesn't guarantee it's genuine". |
 | **Couldn't verify** | Under 35 points without confirmation, or too little evidence either way |
 
 **Citation rule.** Every flag cites evidence. Web and trust flags must cite a search result or an official reference, and a flag that can't is dropped. Message-pattern flags quote the exact sentence. Click **How Scamurai decided** in any report to see each signal's w, c and contribution.
@@ -160,12 +162,14 @@ Each signal has a fixed weight **w** and a confidence **c**. The confidence come
 **Safeguards against false positives:**
 - A scam word must appear *in the same result* as the number or domain, and for numbers and UPI IDs it must be scam-specific ("scam", "fake", "cheated", "ठगी"): words like "complaint" or "fraud" also appear on helpline directories and on banks' own fraud warnings.
 - **A website can't vouch for itself.** A domain the message supplies is never accepted as the claimed organisation's official site, even when it ranks first for a made-up company name.
-- A number counts as official only on an official **contact or help page**, never on a product, seller or forum page, where scammers plant fake helplines.
+- A number counts as official only when an official **contact or help page** visibly shows it in the search result, never on a product, seller or forum page, where scammers plant fake helplines.
 - News about a kind of scam counts only when the message itself shows that scam's mechanics, so a genuine SBI alert doesn't inherit every "SBI scam" headline.
 - A merchant UPI ID in a transaction notice ("debited … to VPA swiggy@icici") isn't treated as a request to pay.
 - Several results from the same site count as one source.
 - Official helplines quoted in fraud warnings need 3 or more independent reports before they're flagged.
-- Big platforms are never treated as suspicious domains.
+- Big platforms are never treated as suspicious domains, but pages anyone can publish on them never confirm a sender either.
+- "Court", "police station" or "video call" in an ordinary message isn't a threat: extortion needs a threat of arrest, or an authority that also accuses the reader.
+- Safety advice ("never share your OTP") isn't a request, while "share the OTP, don't tell anyone" is.
 - Lens prices are filtered to the same product, so "Jordan 1 Low" is never compared with "Jordan 1 High".
 - Sender IDs and generic roles ("Electricity Officer") are not treated as organisations.
 
@@ -180,14 +184,11 @@ Each signal has a fixed weight **w** and a confidence **c**. The confidence come
 | Too-good-to-be-true deal | "Nike ₹1,499, 90% off" | Google Lens photo matches and prices, Shopping prices, lookalike shop domain |
 | Fake job offer | "Selected! Pay a ₹2,500 registration fee" | Free-mail sender, Google Jobs, Google Maps address, fee request |
 | Task scam | "Like videos and earn ₹3,000/day" | Paid-task hook, news reports of the pattern |
+| App install (APK) | "e-Challan pending, install RTO_Challan.apk" | App sent in a message, news reports of the pattern |
 | "Digital arrest" / extortion | "CBI officer: stay on video call, send a deposit" | Threat + payment, personal UPI ID for an authority, UPI reputation, news reports |
 | Anything else | Vague openers, unknown links | Returns *Couldn't verify* rather than guessing |
 
 ## Measured results
-
-<p align="center">
-  <img src="docs/media/results.png" alt="Measured on 30 test messages: 10/10 scams flagged, 0/10 false alarms on genuine messages, 10/10 unclear ones left as Couldn't verify" width="100%">
-</p>
 
 A 30-message evaluation set ([`eval/messages.json`](eval/messages.json)) in English, Hindi and Hinglish:
 - **10 genuine messages** in the style of real senders: SBI, IRCTC, UIDAI, Amazon, Swiggy, Flipkart, EPFO, Tata Power, the Income Tax Department, and a friend.
@@ -198,13 +199,13 @@ Run it with `uv run python scripts/evaluate.py` (rules only, free) or add `--liv
 
 | | Live (AI reader + SerpApi) | Rules only (no AI, no search) |
 |---|---|---|
-| Scams flagged (*High risk* or *Be careful*) | **10/10** (4 high risk, 6 be careful) | 5/10 |
+| Scams flagged (*High risk* or *Be careful*) | **10/10** (6 high risk, 4 be careful) | 10/10 |
 | Genuine messages wrongly flagged | **0/10** | 0/10 |
-| Genuine messages positively confirmed (official page or domain) | 6/10 (the other 4: *Couldn't verify*) | 3/10 |
+| Genuine messages positively confirmed (official page or domain) | 5/10 (the other 5: *Couldn't verify*) | 4/10 |
 | Ambiguous messages kept at *Couldn't verify* | 10/10 | 10/10 |
-| SerpApi credits for all 30 | 21 (first run; re-runs hit the cache) | 0 |
+| SerpApi credits for all 30 | 42 (first run; re-runs hit the cache) | 0 |
 
-The live column was measured again with model "thinking" switched off (the default since then), with every AI reading fresh: the same results on all four rows, and only one score moved (a stock-tip scam, 53 → 58, still *Be careful*). Results: [`eval/results-live-reasoning-off.json`](eval/results-live-reasoning-off.json).
+Both columns were measured on version 0.3.0 (23 December 2026); every message in the live run was read by the AI reader. Results: [`eval/results-live-0.3.0.json`](eval/results-live-0.3.0.json). Version 0.1.0 confirmed 6/10 genuine messages; 0.3.0 confirms 5/10 because *No major warning signs* now needs every part of a message to check out. The basic rules were tuned on these same messages, so expect less from them on new ones.
 
 **Read these numbers with care.** The set is small and hand-written by the developer, and it was used while fixing bugs, so it is not a held-out test. Its main job is catching false alarms: the live run found one (a genuine SBI debit alert scored *High risk*), and [docs/AUDIT.md](docs/AUDIT.md) explains the fix.
 
@@ -241,7 +242,14 @@ uv run scamurai check --image screenshot.jpg
 uv run scamurai check --scenario nike_deal --replay     # any demo scenario, offline
 uv run scamurai record --all                            # re-record demo scenarios from live searches
 uv run scamurai doctor                                  # keys, SerpApi credits, model availability
+uv run scamurai token create "Asha"                     # access for one person on a deployed server
+uv run scamurai backup copy.sqlite3                     # safe while the server runs
+uv run scamurai feedback                                # verdicts readers voted right or wrong
 ```
+
+### Running it for other people
+
+[docs/DEPLOY.md](docs/DEPLOY.md) covers Docker, HTTPS, per-person access tokens, limits, monitoring and backups. It runs as one server; it can't be spread over several.
 
 ### Environment variables
 
@@ -253,11 +261,18 @@ uv run scamurai doctor                                  # keys, SerpApi credits,
 | `SCAMURAI_MAX_SEARCHES` | `8` | Searches per investigation |
 | `SCAMURAI_DAILY_SEARCH_CAP` | `80` | Live searches per day |
 | `SCAMURAI_MIN_CREDITS_RESERVE` | `10` | Stop live searching below this many SerpApi credits |
-| `SCAMURAI_STORE_REPORTS` | `true` | Keep reports locally for 7 days (`/#r=<id>`) |
+| `SCAMURAI_STORE_REPORTS` | `true` | Keep reports and AI readings for 7 days (`/#r=<id>`). `false` writes neither to disk. |
+| `SCAMURAI_LLM_DAILY_LIMIT` | `48` | AI readings a day for the whole server (`0` = no limit). Raise it on a paid plan. |
+| `SCAMURAI_LLM_PRIVATE` | `false` | Only use AI providers that keep nothing and don't train on requests (needs paid models) |
 | `SCAMURAI_LLM_REASONING` | `off` | Model "thinking" for claim extraction (`off`, `low`, `medium`, `high`). Off is about 8× faster with the same extraction in our comparison. |
 | `SCAMURAI_SERPAPI_NO_CACHE` | `false` | Ask SerpApi for fresh results instead of its one-hour cache. Each search then costs a credit; useful for demos and latency benchmarks. |
 | `SCAMURAI_ALLOWED_HOSTS` | — | Extra host names to serve besides 127.0.0.1/localhost (when deployed) |
-| `SCAMURAI_ACCESS_TOKEN` | — | Require a token for the API (open `/?token=…` once to set the cookie) |
+| `SCAMURAI_TRUSTED_PROXIES` | `127.0.0.1,::1` | Your reverse proxy's address or network, so each visitor gets their own rate limit |
+| `SCAMURAI_CHECKS_PER_USER_PER_DAY` | `30` | For signed-in people without a limit of their own |
+| `SCAMURAI_MAX_QUEUED_INVESTIGATIONS` | `20` | Checks that may wait for a slot before new ones are refused |
+| `SCAMURAI_OPERATOR`, `SCAMURAI_OPERATOR_CONTACT` | — | Who runs this server, shown on the privacy page |
+| `SCAMURAI_LOG_LEVEL` | `INFO` | Server logs (JSON, no message content) |
+| `SCAMURAI_ACCESS_TOKEN` | — | One token shared by everyone. Prefer `scamurai token create`. |
 
 ---
 
@@ -290,13 +305,13 @@ src/scamurai/
   config.py  store.py  logs.py  errors.py  models.py  i18n.py
   ingest/                 validation, image safety, redaction, regex extractors
   llm/                    OpenRouter client (cache, fallback models), grounded extraction
-  knowledge/              official domains, source classes, scam lexicon (EN/HI), scheme patterns
+  knowledge/              official domains (94 organisations), source classes, scam lexicon (EN/HI), scheme patterns
   serp/                   SerpApi client + per-engine normalizers
   investigate/            planner, evidence engine, checks, orchestrator
   risk/                   signal registry, engine, report builder
   web/                    FastAPI app + static UI
   demo/                   scenarios + recorded real SerpApi responses
-tests/                    unit · integration · e2e (277 tests, run offline)
+tests/                    unit · integration · e2e (442 tests, run offline)
 eval/                     30 labelled messages + results (scripts/evaluate.py)
 ```
 
@@ -307,12 +322,13 @@ eval/                     30 labelled messages + results (scripts/evaluate.py)
   - Message and screenshot text is passed as delimited, untrusted data.
   - The model returns only closed-vocabulary JSON.
   - Only values that appear in the input can reach a search, and queries come from fixed templates with search operators stripped.
-  - The model never sets the score.
+  - The model never sets the score. What it reads the message as asking for ("share the OTP") can raise a flag, but only with a quote that is in the message, and at lower confidence than the rules.
   - Hidden instructions aimed at AI tools are flagged as a warning sign (see the `electricity_injection` scenario), in English, Hindi and Hinglish.
   - Search results never reach the model: web pages can't inject instructions, because the only model call is claim extraction from your own message.
-- **Uploads.** Uploads are limited to 5 MB and checked by file signature (PNG/JPEG/WebP only, never SVG). Images over 40 MP are rejected, and every image is re-encoded, which strips EXIF data.
+- **Uploads.** Uploads are limited to 5 MB and checked by file signature (PNG/JPEG/WebP only, never SVG). Images over 40 MP are rejected, and every image is re-encoded, which strips EXIF data. The size limit is enforced while reading, so an upload that doesn't declare its size is cut off too.
 - **Secrets.** Keys stay on the server (stored as `SecretStr`). Logs redact `api_key=` and key patterns, including from exception messages. A test checks that no key from your `.env` appears in any tracked file.
-- **Personal data.** OTPs, card numbers, Aadhaar and PAN numbers are removed before text reaches the AI. Logs never contain message text, and phone numbers in logs are masked. Reports stay on your machine and are deleted after 7 days; expired search results (which contain the searched numbers) are purged hourly.
+- **Personal data.** OTPs, PINs, passwords, and card, account, Aadhaar and PAN numbers are removed from text before it reaches the AI, as far as they're recognised. **Nothing is removed from screenshots automatically**: "Hide details" lets you black things out in the browser before the picture is sent. Logs contain no message text or numbers. Reports and AI readings are deleted after 7 days, or at once with "Delete this report"; expired data is purged hourly. The page at `/privacy` explains this to visitors.
+- **Access.** On localhost no sign-in is needed. On a public address the server won't start without access tokens. Each person has their own (only a hash is stored), sees only their own reports, has a daily limit and can be revoked.
 - **Web hardening.**
   - Strict CSP (no inline scripts, no third-party scripts) and no CORS.
   - All untrusted content is rendered with `textContent`.
@@ -323,7 +339,7 @@ eval/                     30 labelled messages + results (scripts/evaluate.py)
 ## Testing
 
 ```bash
-uv run pytest -q          # 277 tests, no keys or network needed
+uv run pytest -q          # 442 tests, no keys or network needed
 ```
 
 - **Unit tests:** extraction and grounding, redaction, domain and lookalike analysis, message patterns in English, Hindi and Hinglish, risk-engine gates, and properties (adding risk never lowers the score, adding trust never raises it).
@@ -331,10 +347,12 @@ uv run pytest -q          # 277 tests, no keys or network needed
 - **Image safety.**
 - **Failure injection:** timeouts, quota exhaustion, empty results, and the budget cap.
 - **API streaming.**
+- **Adversarial messages:** scams that quote real helplines, use Google Forms or hide behind "don't tell anyone", next to ordinary messages that must not be flagged.
+- **Server:** upload cut-off over a real socket, access and isolation between people, cancellation, shared searches, limits, deletion.
 - **End to end:** all 10 demo scenarios replayed from recorded real searches, each with expected verdicts and must/forbid flags.
 - **Audit regressions:** trust poisoning, false reassurance, CSRF and DNS rebinding, hostile uploads, prompt-injection phrasings, the bank-alert false alarm and more. Each fix's test reproduced the failure first; the hostile-upload tests pin behaviour that was already correct (see [docs/AUDIT.md](docs/AUDIT.md)).
 
-CI runs on Ubuntu and Windows.
+CI runs on Ubuntu and Windows, with type checks, a scan for known vulnerabilities (also weekly) and a build of the container image.
 
 ## Limitations
 
@@ -342,14 +360,14 @@ CI runs on Ubuntu and Windows.
 - **The weights are set by hand** and tuned on a small scenario suite and evaluation set, not learned from labelled data.
 - **Screenshot text comes from the AI's transcription.** Grounding checks values against it, so a digit the model misreads in a screenshot can still be searched.
 - **Live checks depend on free models.** Before model "thinking" was switched off for extraction, checks took a median of 23 s (90th percentile 65 s), mostly the AI reader. In single before/after comparisons, reasoning off cut a text read from 22 s to 3 s and a screenshot read from 68 s to about 13 s. Google Lens on a screenshot adds 15–45 s. Cached checks take milliseconds.
-- **Free AI models are slow and rate-limited** (often 15–45 s, 50 requests a day). Without the AI, Scamurai falls back to rules-only extraction, which can't read screenshots.
-- **Some details are Indian-specific:** the official-domain seed list covers about 50 frequently impersonated Indian organisations, and other organisations are looked up live.
+- **Free AI models are slow and rate-limited** (often 15–45 s, 50 requests a day for the whole server). Without the AI, Scamurai falls back to rules-only extraction, which can't read screenshots.
+- **Some details are Indian-specific:** the official-domain seed list covers 94 frequently impersonated organisations, mostly Indian, and other organisations are looked up live.
 - **It is not legal advice.** Scamurai reports evidence, not certainties.
 
 ## AI usage disclosure
 
 - **Built with AI:** Scamurai was designed and built with **Claude Code (Anthropic Claude Opus 5.5)**, covering architecture, code, tests and documentation. Hardik Gautam reviewed and directed the work.
-- **AI at runtime:** free models on OpenRouter (Google Gemma 4, NVIDIA Nemotron and dots.3, with fallback) read messages and screenshots and extract claims. All risk scoring is deterministic code.
+- **AI at runtime:** free models on OpenRouter (NVIDIA Nemotron and Google Gemma 4, with fallback) read messages and screenshots and extract claims. All risk scoring is deterministic code.
 - **Demo content:** the demo messages, phone numbers and links are invented. Real organisations appear only as impersonation targets.
 
 ## Roadmap

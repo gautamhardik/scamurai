@@ -6,22 +6,30 @@ import re
 import statistics
 from dataclasses import dataclass, field
 from datetime import date
+from typing import Any
 
 from rapidfuzz import fuzz
 
 from scamurai.ingest import regex_extract as rx
 from scamurai.investigate.evidence import EvidenceBook
-from scamurai.investigate.planner import requested_upis, suspicious_domains
+from scamurai.investigate.planner import HELPLINE_SCHEMES, requested_upis, schemes, suspicious_domains
 from scamurai.knowledge import domains
 from scamurai.knowledge.lexicon import report_hits
-from scamurai.knowledge.patterns import SCHEME_NEWS_KEYWORDS, detect_message_patterns
+from scamurai.knowledge.patterns import (
+    SCHEME_NEWS_KEYWORDS,
+    benign_credential,
+    detect_message_patterns,
+    is_negated_quote,
+    threatens_cut_off,
+)
 from scamurai.models import ClaimGraph, Entity, EvidenceItem, SearchSpec, Signal
+from scamurai.risk.engine import CONFIRMING
 from scamurai.risk.signals import ladder, make
 from scamurai.serp.client import SerpOutcome
 
 AUTHORITY_CATEGORIES = {"government", "utility", "bank", "telecom"}
 AUTHORITY_SCHEMES = {"digital_arrest", "electricity_disconnection", "kyc_update", "bank_account_block", "tax_refund",
-                     "courier_customs"}
+                     "courier_customs", "gas_connection", "traffic_challan"}
 # Handles of consumer UPI apps (Google Pay, PhonePe, Paytm, Amazon Pay, BHIM…): personal accounts.
 PERSONAL_UPI = {"okaxis", "okhdfcbank", "oksbi", "okicici", "ybl", "ibl", "axl", "paytm", "ptyes", "ptaxis", "pthdfc",
                 "ptsbi", "apl", "yapl", "upi", "fam", "freecharge", "jupiteraxis", "slc", "naviaxis", "superyes"}
@@ -30,6 +38,7 @@ RESIDENTIAL_TYPES = (
     "guest house", "hotel", "homestay", "society",
 )
 PATTERN_WINDOW_DAYS = 5 * 365
+_NOT_YOU = re.compile(r"\bnot you\b|\bif (?:this was|it was)?n[o']t (?:done by )?you\b|\bif not (?:done by )?you\b", re.IGNORECASE)
 _CONTACT_PAGE = re.compile(
     r"contact|help|support|customer[-_ ]?(care|service)|grievance|reach[-_ ]?us|toll[-_ ]?free|helpline|"
     r"call[-_ ]?us|get[-_ ]?in[-_ ]?touch|customer-care|important-numbers|faq",
@@ -102,7 +111,7 @@ def resolve_official(ctx: Ctx) -> Official | None:
             host = domains.host_of(kg.data["website"])
             reg = domains.registrable(host) if host else None
             usable = reg and reg not in self_supplied and (not domains.known_platform(reg) or domains.org_for_domain(reg))
-            if usable:
+            if reg and usable:
                 off = Official(kg.title, [reg], 0.85, [kg.id], phones=kg.data.get("phones") or [], source="knowledge_graph")
                 ctx.book.mark_official(off.domains)
                 return off
@@ -132,6 +141,8 @@ def message_signals(ctx: Ctx) -> list[Signal]:
             weight = 0.25
         if hit.signal == "too_good_to_be_true" and hit.detail == "task":
             weight = 0.5  # paid likes/reviews/tasks: the task-scam hook, not just optimistic marketing
+        if hit.signal == "too_good_to_be_true" and hit.detail == "investment":
+            weight = 0.45
         out.append(make(hit.signal, confidence=0.95 if hit.signal == "credential_request" else 0.9,
                         evidence_ids=[span.id], weight=weight, quote=hit.quote, detail=hit.detail))
         seen.add(hit.signal)
@@ -139,6 +150,24 @@ def message_signals(ctx: Ctx) -> list[Signal]:
         span = book.add_message_span(g.ai_directed_text[0])
         out.append(make("ai_injection_text", confidence=0.85, evidence_ids=[span.id], quote=g.ai_directed_text[0]))
         seen.add("ai_injection_text")
+    # What the reader understood the message to ask for. The wording rules cover English, Hindi and Hinglish; this
+    # covers other languages. Each quote is grounded in the message, and the confidence stays below the rules' own.
+    asks = {a.type: a.quote for a in reversed(g.actions) if not is_negated_quote(a.quote)}
+    # "Not you? Call …" is the standard line on a genuine alert, not pressure.
+    tactics = {p.type: p.quote for p in reversed(g.pressure) if not _NOT_YOU.search(p.quote)}
+    if benign_credential(g.haystack):
+        asks.pop("share_otp", None)
+    store_only = re.search(r"play\s?store|app\s?store", g.haystack, re.IGNORECASE) and not suspicious_domains(g)
+    for signal, quote in (
+        ("credential_request", asks.get("share_otp")),
+        ("app_install_request", None if store_only else asks.get("install_app")),
+        ("threat_or_urgency", tactics.get("threat") or tactics.get("urgency")),
+        ("secrecy_request", tactics.get("secrecy") if "share_otp" in asks or "credential_request" in seen else None),
+    ):
+        if quote and signal not in seen:
+            span = book.add_message_span(quote)
+            out.append(make(signal, confidence=0.7, evidence_ids=[span.id], quote=quote, detail="read"))
+            seen.add(signal)
     # An amount the model labelled as a fee, in a job/loan/prize context, is an upfront fee.
     if "upfront_fee" not in seen and (g.scam_type in ("job_offer", "loan_app") or g.scheme == "lottery_prize"):
         for amt in g.of("amount"):
@@ -175,12 +204,28 @@ def identity_signals(ctx: Ctx) -> list[Signal]:
     for u in urls:
         a = u.attrs
         span = book.add_message_span(_context(g.haystack, u.raw), [u.id])
+        if a.get("ip"):
+            out.append(make("ip_address_link", confidence=0.95, evidence_ids=[span.id], entity_ids=[u.id],
+                            domain=a.get("display")))
+        if a.get("obfuscated"):
+            out.append(make("obfuscated_link", confidence=0.9, evidence_ids=[span.id], entity_ids=[u.id],
+                            domain=a.get("display")))
         if a.get("punycode"):
             out.append(make("punycode_homograph", confidence=0.9, evidence_ids=[span.id], entity_ids=[u.id],
                             domain=a.get("display")))
         if a.get("suspicious_tld"):
             out.append(make("suspicious_tld", confidence=0.9, evidence_ids=[span.id], entity_ids=[u.id],
                             domain=a.get("display"), tld="." + str(a.get("suffix", "")).split(".")[-1]))
+        if a.get("redirects"):
+            out.append(make("url_shortener", confidence=0.95, evidence_ids=[span.id], entity_ids=[u.id],
+                            domain=a.get("display"), detail="redirect"))
+        if a.get("user_content"):
+            # A form for a college fest is normal; a "bank" or "government office" using one is not.
+            claims = bool(off or org or g.scam_type == "impersonation" or g.org_category in AUTHORITY_CATEGORIES)
+            out.append(make("user_content_link", confidence=0.9, weight=None if claims else 0.2, evidence_ids=[span.id],
+                            entity_ids=[u.id], domain=a.get("display"), org=off.name if off else None,
+                            detail="" if off else "generic"))
+            continue
         if a.get("shortener"):
             out.append(make("url_shortener", confidence=0.95, evidence_ids=[span.id], entity_ids=[u.id],
                             domain=a.get("display")))
@@ -201,10 +246,10 @@ def identity_signals(ctx: Ctx) -> list[Signal]:
                                 evidence_ids=[span.id, *off.evidence_ids], entity_ids=[u.id],
                                 domain=a.get("display"), org=off.name, official=off.domains[0]))
                 continue
-        if (not off and g.org_category in AUTHORITY_CATEGORIES and not a.get("official_org")
+        if (not off and (g.org_category in AUTHORITY_CATEGORIES or schemes(g) & AUTHORITY_SCHEMES) and not a.get("official_org")
                 and not a.get("gov") and not a.get("bank_tld") and not a.get("known_platform") and not a.get("shortener")):
             out.append(make("authority_unofficial_domain", confidence=0.75, evidence_ids=[span.id],
-                            entity_ids=[u.id], domain=a.get("display"), category=g.org_category))
+                            entity_ids=[u.id], domain=a.get("display"), category=g.org_category or "government"))
 
     for e in g.of("email"):
         if e.attrs.get("free_mail") and (org or g.scam_type == "job_offer") and g.org_category != "other":
@@ -221,7 +266,7 @@ def identity_signals(ctx: Ctx) -> list[Signal]:
                             entity_ids=[e.id], domain=e.attrs["registrable"], org=off.name, official=off.domains[0]))
 
     # Authorities, banks and utilities don't collect money into personal UPI accounts.
-    if g.org_category in AUTHORITY_CATEGORIES or g.scheme in AUTHORITY_SCHEMES:
+    if g.org_category in AUTHORITY_CATEGORIES or schemes(g) & AUTHORITY_SCHEMES:
         for upi in requested_upis(g):
             span = book.add_message_span(_context(g.haystack, upi.raw), [upi.id])
             personal = upi.attrs.get("handle") in PERSONAL_UPI
@@ -231,7 +276,17 @@ def identity_signals(ctx: Ctx) -> list[Signal]:
 
     # Trust: every link/email domain in the message is official.
     linked = [e for e in g.of("url", "email") if e.attrs.get("registrable") and not e.attrs.get("free_mail")]
-    if off and linked and all(domains.domain_matches(e.attrs["registrable"], off.domains) for e in linked):
+    proves = all(e.attrs.get("confirms_owner", True) for e in linked)
+    if off is None and org is None and linked and proves:
+        # No sender named, but every link is one listed organisation's own site ("amazon.in/your-orders").
+        owners = {o.key: o for e in linked if (o := domains.org_for_domain(e.attrs["registrable"]))}
+        if len(owners) == 1 and all(domains.org_for_domain(e.attrs["registrable"]) for e in linked):
+            owner = next(iter(owners.values()))
+            ref = book.add_reference(f"Official website of {owner.name}: {owner.domains[0]}", f"https://{owner.domains[0]}",
+                                     "From Scamurai's list of verified official domains.")
+            out.append(make("domain_official", confidence=0.9, evidence_ids=[ref.id], entity_ids=[e.id for e in linked],
+                            org=owner.name, official=linked[0].attrs["registrable"]))
+    if off and linked and proves and all(domains.domain_matches(e.attrs["registrable"], off.domains) for e in linked):
         out.append(make("domain_official", confidence=0.9 if off.source == "curated" else 0.8,
                         evidence_ids=off.evidence_ids, entity_ids=[e.id for e in linked],
                         org=off.name, official=off.domains[0]))
@@ -256,16 +311,17 @@ def phone_signals(ctx: Ctx) -> list[Signal]:
         phone = next(e for e in g.entities if e.id == pid)
         if pid in confirmed:
             continue
-        # Google matched the quoted number inside the official site, but snippets often omit it, so a
-        # result counts when it's a contact/help page (marketplaces also host third-party listings).
+        # Google sometimes ignores the quotes or the site: filter, so a contact page counts only when its
+        # result shows this number. A contact page that doesn't show it settles nothing either way.
         official_items = [i for i in book.for_search(spec.id) if i.source_class == "official"]
         contact_pages = [i for i in official_items if _CONTACT_PAGE.search(f"{i.url or ''} {i.title}")]
-        if contact_pages:
-            shown = [i for i in contact_pages if pid in i.matched_entities]
-            out.append(make("phone_on_official_site", confidence=0.9 if shown else 0.85,
-                            evidence_ids=_top(shown or contact_pages, 3), entity_ids=[pid],
-                            phone=phone.attrs.get("display"), official=(shown or contact_pages)[0].domain))
+        shown = [i for i in contact_pages if pid in i.matched_entities]
+        if shown:
+            out.append(make("phone_on_official_site", confidence=0.9, evidence_ids=_top(shown, 3), entity_ids=[pid],
+                            phone=phone.attrs.get("display"), official=shown[0].domain))
             confirmed.add(pid)
+        elif contact_pages:
+            continue
         elif off:
             # Absence on the official site is weaker for toll-free numbers: they're registered to
             # businesses, so scammers rarely hold one.
@@ -277,19 +333,19 @@ def phone_signals(ctx: Ctx) -> list[Signal]:
     # Big organisations publish toll-free/landline helplines; a personal mobile number is a red flag.
     # Without a named organisation ("your electricity will be cut, call our officer on 98…") the same
     # holds for any utility, bank or authority, so the generic form cites the message alone.
-    helpline_schemes = ("customer_care", "kyc_update", "bank_account_block", "courier_customs",
-                        "electricity_disconnection", "tax_refund")
-    authority_claim = g.org_category in AUTHORITY_CATEGORIES or g.scheme in AUTHORITY_SCHEMES
-    if g.scheme in helpline_schemes and (off or authority_claim):
+    authority_claim = g.org_category in AUTHORITY_CATEGORIES or bool(schemes(g) & AUTHORITY_SCHEMES)
+    if schemes(g) & HELPLINE_SCHEMES and (off or authority_claim):
+        # "Your power will be cut tonight, call this mobile number" is the whole scam in one line.
+        weight = 0.45 if threatens_cut_off(g.haystack) else None
         for phone in g.of("phone"):
             if phone.attrs.get("kind") == "mobile" and phone.id not in confirmed:
                 span = book.add_message_span(_context(g.haystack, phone.raw), [phone.id])
                 if off:
-                    out.append(make("helpline_is_mobile", confidence=0.6, evidence_ids=[span.id, *off.evidence_ids],
+                    out.append(make("helpline_is_mobile", confidence=0.6, weight=weight, evidence_ids=[span.id, *off.evidence_ids],
                                     entity_ids=[phone.id], phone=phone.attrs.get("display"), org=off.name,
                                     official=off.domains[0]))
                 else:
-                    out.append(make("helpline_is_mobile", confidence=0.6, evidence_ids=[span.id],
+                    out.append(make("helpline_is_mobile", confidence=0.6, weight=weight, evidence_ids=[span.id],
                                     entity_ids=[phone.id], phone=phone.attrs.get("display"), detail="generic"))
 
     # Whose number is this? A clean mention on a well-known organisation's own contact/help page (not a
@@ -306,7 +362,7 @@ def phone_signals(ctx: Ctx) -> list[Signal]:
                   and _CONTACT_PAGE.search(f"{i.url or ''} {i.title}")
                   and (off is None or domains.domain_matches(i.domain, off.domains))]
         if owners:
-            owner = domains.org_for_domain(owners[0].domain)
+            owner = domains.org_for_domain(owners[0].domain or "")
             out.append(make("phone_on_official_site", confidence=0.85, evidence_ids=_top(owners, 3), entity_ids=[pid],
                             phone=phone.attrs.get("display"), official=owners[0].domain,
                             org=owner.name if owner else owners[0].domain))
@@ -325,7 +381,7 @@ def phone_signals(ctx: Ctx) -> list[Signal]:
             continue
         if independent:
             out.append(make("phone_reported", confidence=report_confidence(independent), evidence_ids=_top(independent),
-                            entity_ids=[pid], phone=phone.attrs.get("display"), n=len(independent),
+                            entity_ids=[pid], phone=phone.attrs.get("display"), n=len(independent), domains=_domains(independent),
                             sites=_sites(independent)))
     return out
 
@@ -340,7 +396,8 @@ def upi_signals(ctx: Ctx) -> list[Signal]:
         independent = EvidenceBook.independent(items)
         if independent:
             out.append(make("upi_reported", confidence=report_confidence(independent), evidence_ids=_top(independent),
-                            entity_ids=[uid], upi=upi.value, n=len(independent), sites=_sites(independent)))
+                            entity_ids=[uid], upi=upi.value, n=len(independent), sites=_sites(independent),
+                            domains=_domains(independent)))
     return out
 
 
@@ -359,7 +416,8 @@ def domain_signals(ctx: Ctx) -> list[Signal]:
         display = domains.defang(reg) if reg else ent.value
         if independent:
             out.append(make("domain_reported", confidence=report_confidence(independent), evidence_ids=_top(independent),
-                            entity_ids=[eid], domain=display, n=len(independent), sites=_sites(independent)))
+                            entity_ids=[eid], domain=display, n=len(independent), sites=_sites(independent),
+                            domains=_domains(independent)))
         elif not mentioning:
             span = book.add_message_span(_context(g.haystack, ent.raw), [eid])
             ref = book.add_search_ref(spec.id, spec.engine, spec.params.get("q", ""), len(items))
@@ -386,13 +444,14 @@ def pattern_signals(ctx: Ctx) -> list[Signal]:
         if len(independent) >= 2:
             out.append(make("known_scam_pattern", confidence=0.85 if len(independent) >= 3 else 0.7,
                             evidence_ids=_top(independent, 5), n=len(independent), sites=_sites(independent),
-                            scheme=g.scheme))
+                            scheme=g.scheme, domains=_domains(independent)))
         org = g.first("org") or g.first("company")
         if org:
             about_org = EvidenceBook.independent([i for i in relevant if org.id in i.matched_entities])
             if len(about_org) >= 2:
                 out.append(make("org_impersonation_reports", confidence=0.7, evidence_ids=_top(about_org, 3),
-                                entity_ids=[org.id], org=org.value, n=len(about_org)))
+                                entity_ids=[org.id], org=org.value, n=len(about_org),
+                                domains=_domains(about_org)))
     return out
 
 
@@ -432,7 +491,7 @@ def shopping_signals(ctx: Ctx) -> list[Signal]:
         spread = (statistics.quantiles(prices, n=4)[2] - statistics.quantiles(prices, n=4)[0]) / median if len(prices) >= 4 and median else 1.0
         conf = 0.9 if len(prices) >= 5 and spread <= 0.5 else 0.75
         cards = sorted(EvidenceBook.independent(kept), key=lambda i: (i.source_class not in ("official", "marketplace"), -i.relevance))
-        facts = dict(claimed=rx.rupees(int(claimed * 100)), median=rx.rupees(int(median * 100)), n=len(prices),
+        facts: dict[str, Any] = dict(claimed=rx.rupees(int(claimed * 100)), median=rx.rupees(int(median * 100)), n=len(prices),
                      pct_below=round((1 - ratio) * 100), basis=basis)
         if ratio < 0.4:
             out.append(make("price_anomaly", confidence=conf, weight=0.65 if ratio < 0.2 else 0.5,
@@ -447,7 +506,7 @@ def shopping_signals(ctx: Ctx) -> list[Signal]:
         if len(independent) >= 2 and strong:
             ordered = strong + [i for i in independent if i not in strong]
             out.append(make("image_reused", confidence=0.8, evidence_ids=[i.id for i in ordered[:6]],
-                            n=len(independent), sites=_sites(ordered)))
+                            n=len(independent), sites=_sites(ordered), domains=_domains(independent)))
     return out
 
 
@@ -501,10 +560,10 @@ def job_signals(ctx: Ctx) -> list[Signal]:
                             entity_ids=[company.id] if company else [], company=company.value if company else "",
                             n=len(matches)))
         else:
-            ref = ctx.official.evidence_ids if ctx.official else []
+            official_ids = ctx.official.evidence_ids if ctx.official else []
             span = book.add_message_span(_context(g.haystack, role.raw if role else (company.raw if company else "")))
             search = book.add_search_ref(spec.id, spec.engine, spec.params.get("q", ""), len(items))
-            out.append(make("job_not_listed", confidence=0.6, evidence_ids=[span.id, search.id, *ref],
+            out.append(make("job_not_listed", confidence=0.6, evidence_ids=[span.id, search.id, *official_ids],
                             entity_ids=[company.id] if company else [], company=company.value if company else "",
                             role=role.value if role else "", query=spec.params.get("q"), n_results=len(items)))
     # Company with no web presence at all (only for non-curated names).
@@ -546,6 +605,10 @@ def place_signals(ctx: Ctx) -> list[Signal]:
     return out
 
 
+def _domains(items: list[EvidenceItem]) -> list[str]:
+    return [name for i in items if (name := i.domain or i.data.get("source"))]
+
+
 def _sites(items: list[EvidenceItem], n: int = 3) -> str:
     names = []
     for i in items:
@@ -581,8 +644,17 @@ NOT_A_HOOK = {"threat_or_urgency", "payment_request", "official_contact_mismatch
               "company_no_footprint", "job_not_listed"}  # genuine bills also ask you to pay, urgently
 
 
+def unconfirmed_contacts(ctx: Ctx, signals: list[Signal]) -> list[Entity]:
+    """Numbers, links, emails and requested payment IDs that no official source confirmed. One real helpline in a
+    message must not vouch for the scammer's number next to it."""
+    confirmed = {eid for s in signals if s.id in CONFIRMING for eid in s.entity_ids}
+    g = ctx.graph
+    return [e for e in g.of("phone", "url", "email") + requested_upis(g) if e.id not in confirmed]
+
+
 def verifiable_entities(graph: ClaimGraph) -> list[Entity]:
     return graph.of("org", "company", "phone", "url", "email", "address", "product", "image", "upi_id")
 
 
-__all__ = ["Ctx", "Official", "resolve_official", "all_signals", "verifiable_entities", "suspicious_domains"]
+__all__ = ["Ctx", "Official", "resolve_official", "all_signals", "verifiable_entities", "unconfirmed_contacts",
+           "suspicious_domains"]

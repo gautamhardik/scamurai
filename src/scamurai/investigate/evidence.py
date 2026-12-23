@@ -15,7 +15,7 @@ from rapidfuzz import fuzz
 
 from scamurai.knowledge import domains
 from scamurai.knowledge.lexicon import lexicon_hits
-from scamurai.models import ClaimGraph, Entity, EvidenceItem
+from scamurai.models import ClaimGraph, EvidenceItem
 
 SOURCE_WEIGHT = {
     "official": 1.0, "government": 1.0, "news": 0.9, "complaint_forum": 0.8, "registry": 0.7,
@@ -28,10 +28,6 @@ def canonical_url(url: str) -> str:
     query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if not k.lower().startswith(("utm_", "fbclid", "gclid"))])
     path = parts.path.rstrip("/") or "/"
     return urlunsplit((parts.scheme.lower(), (parts.hostname or "").lower(), path, query, ""))
-
-
-def _norm_title(t: str) -> set[str]:
-    return set(re.findall(r"[a-z0-9ऀ-ॿ]+", t.lower()))
 
 
 def _squash(text: str) -> str:
@@ -139,7 +135,7 @@ class EvidenceBook:
             thumbnail=raw.get("thumbnail"),
             cached=cached,
         )
-        item.source_class = self._classify(item, engine, reg)
+        item.source_class = self._classify(item, engine, reg)  # type: ignore[assignment]
         item.matched_entities = self._match(text)
         item.lexicon_hits = lexicon_hits(text)
         item.clickable = not (reg and reg in self.message_domains)
@@ -231,12 +227,3 @@ class EvidenceBook:
             key = it.domain or it.data.get("source") or it.id
             best.setdefault(key, it)
         return list(best.values())
-
-    @staticmethod
-    def similar_title(a: str, b: str) -> bool:
-        ta, tb = _norm_title(a), _norm_title(b)
-        return bool(ta and tb) and len(ta & tb) / len(ta | tb) >= 0.8
-
-
-def entity_by_id(graph: ClaimGraph, eid: str) -> Entity | None:
-    return next((e for e in graph.entities if e.id == eid), None)

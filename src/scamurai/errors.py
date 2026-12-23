@@ -17,12 +17,3 @@ class ScamuraiError(Exception):
 
 class InputError(ScamuraiError):
     pass
-
-
-class QuotaExhausted(ScamuraiError):
-    def __init__(self, message: str = "Live search limit reached. Showing what could be checked.") -> None:
-        super().__init__("quota_exhausted", message, status=429, retryable=False)
-
-
-class ConfigError(ScamuraiError):
-    pass

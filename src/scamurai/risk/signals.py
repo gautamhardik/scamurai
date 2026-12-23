@@ -37,6 +37,9 @@ REGISTRY: dict[str, SignalDef] = {
         SignalDef("punycode_homograph", "I5", "identity", 0.50),
         SignalDef("helpline_is_mobile", "I6", "identity", 0.30),
         SignalDef("authority_personal_upi", "I7", "identity", 0.45),
+        SignalDef("user_content_link", "I8", "identity", 0.40),
+        SignalDef("ip_address_link", "I9", "identity", 0.60),
+        SignalDef("obfuscated_link", "I10", "identity", 0.45),
         # web evidence — what live search found
         SignalDef("phone_reported", "W1", "web", 0.60),
         SignalDef("domain_reported", "W2", "web", 0.60),
@@ -60,6 +63,9 @@ REGISTRY: dict[str, SignalDef] = {
         SignalDef("url_shortener", "M7", "message", 0.10),
         SignalDef("too_good_to_be_true", "M8", "message", 0.25),
         SignalDef("extortion_threat", "M9", "message", 0.65, critical=True),
+        SignalDef("app_install_request", "M10", "message", 0.70, critical=True),
+        SignalDef("secrecy_request", "M11", "message", 0.30),
+        SignalDef("sensitive_data_request", "M12", "message", 0.35),
         # trust — official confirmation
         SignalDef("phone_on_official_site", "T1", "trust", 0.75),
         SignalDef("domain_official", "T2", "trust", 0.70),

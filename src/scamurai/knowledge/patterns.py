@@ -8,16 +8,23 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
+
+from scamurai.ingest import regex_extract as rx
+from scamurai.knowledge.normalize import clean, fold
 
 # --------------------------------------------------------------------------- schemes
 # Ordered: earlier schemes win when keyword fallback classification is ambiguous.
 SCHEME_KEYWORDS: dict[str, list[str]] = {
-    "digital_arrest": [r"digital arrest", r"\bcbi\b", r"narcotics", r"money laundering", r"arrest warrant", r"video call",
+    "digital_arrest": [r"digital arrest", r"\bcbi\b", r"narcotics", r"money laundering", r"arrest warrant",
                        r"डिजिटल अरेस्ट", r"गिरफ्तार"],
     "courier_customs": [r"fedex", r"\bdhl\b", r"courier", r"parcel", r"customs", r"india post", r"speed post",
                         r"पार्सल", r"कूरियर"],
     "electricity_disconnection": [r"electricity", r"bijli", r"power (?:cut|supply|connection)", r"बिजली",
                                   r"(?:disconnect|cut).{0,30}(?:connection|supply|bill)", r"\bbill update"],
+    "traffic_challan": [r"e-?challan", r"\bchallan\b", r"traffic (?:violation|fine|police)", r"parivahan", r"\brto\b",
+                        r"fastag", r"चालान"],
+    "gas_connection": [r"\blpg\b", r"gas (?:connection|cylinder|booking|subsidy|bill)", r"गैस (?:कनेक्शन|सिलेंडर)"],
     "kyc_update": [r"\bkyc\b", r"re-?kyc", r"pan (?:card )?(?:update|link)", r"aadhaa?r (?:update|link)",
                    r"केवाईसी"],
     "bank_account_block": [r"account (?:will be )?(?:blocked|suspended|frozen|deactivated|closed)",
@@ -39,6 +46,8 @@ _SCHEME_RES = {k: re.compile("|".join(v), re.IGNORECASE) for k, v in SCHEME_KEYW
 
 SCHEME_CATEGORY: dict[str, str] = {
     "electricity_disconnection": "utility",
+    "gas_connection": "utility",
+    "traffic_challan": "government",
     "kyc_update": "bank",
     "bank_account_block": "bank",
     "courier_customs": "courier",
@@ -58,6 +67,8 @@ SCHEME_CATEGORY: dict[str, str] = {
 NEWS_TEMPLATES: dict[str, tuple[str, str]] = {
     # scheme: (template with entity, generic template)
     "electricity_disconnection": ("{org} electricity bill disconnection SMS scam", "electricity bill disconnection SMS scam"),
+    "gas_connection": ("LPG gas connection disconnection scam APK", "LPG gas connection disconnection scam APK"),
+    "traffic_challan": ("traffic e-challan APK WhatsApp scam", "traffic e-challan APK WhatsApp scam"),
     "kyc_update": ("{org} KYC update SMS link fraud", "KYC update SMS link fraud"),
     "bank_account_block": ("{org} account blocked SMS fraud", "bank account blocked SMS fraud"),
     "courier_customs": ("{org} parcel customs scam call", "courier parcel customs scam call"),
@@ -75,6 +86,8 @@ NEWS_TEMPLATES: dict[str, tuple[str, str]] = {
 # A news hit only supports the pattern if it also mentions the scheme's subject.
 SCHEME_NEWS_KEYWORDS: dict[str, list[str]] = {
     "electricity_disconnection": ["electricity", "bijli", "power bill", "power connection", "disconnect", "बिजली"],
+    "gas_connection": ["lpg", "gas connection", "gas bill", "gas cylinder"],
+    "traffic_challan": ["challan", "fastag", "rto", "parivahan"],
     "kyc_update": ["kyc"],
     "bank_account_block": ["account", "blocked", "bank"],
     "courier_customs": ["courier", "parcel", "customs", "fedex", "dhl"],
@@ -95,8 +108,9 @@ SCHEME_NEWS_KEYWORDS: dict[str, list[str]] = {
 def classify_scheme(text: str) -> str:
     """Keyword fallback when the LLM is unavailable: most distinct keyword hits wins, ties by order."""
     best, best_hits = "other", 0
-    for scheme, rx in _SCHEME_RES.items():
-        hits = len({m.group(0).lower() for m in rx.finditer(text)})
+    text = fold(clean(text))
+    for scheme, words in _SCHEME_RES.items():
+        hits = len({m.group(0).lower() for m in words.finditer(text)})
         if hits > best_hits:
             best, best_hits = scheme, hits
     return best
@@ -134,20 +148,152 @@ class PatternHit:
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?।])\s+|\n+")
 _NEGATION = re.compile(
-    r"\b(never|do not|don'?t|dont|not to|no one|nobody|will not|won'?t|kabhi (?:bhi )?na|mat)\b|"
-    r"नहीं|न करें|ना करें|कभी (?:भी )?न|किसी (?:के साथ|को) (?:भी )?(?:न|शेयर न)",
+    r"\b(never|do not|don'?t|dont|not to|no one|nobody|will not|won'?t|does not|doesn'?t|cannot|can'?t|not|"
+    r"kabhi na|na|mat|nahi|nahin)\b|(?<!\S)(?:न|ना|मत|नहीं)(?!\S)",
     re.IGNORECASE,
 )
+# "do not delay, send the OTP" / "don't tell anyone": the negation belongs to this word, not to the request.
+_NEGATED_OTHER = re.compile(
+    r"\s*(?:be\s+)?(delay|wait|worry|ignore|hesitate|miss|forget|panic|disconnect|cut|hang|close|tell|inform|late|"
+    r"der|batana|batao|bataiye|bataye?in|ghabra\w*|dar\w*|kaat\w*)\b", re.IGNORECASE)
+_NEGATION_ENDS = re.compile(r"\b(but|instead|unless|until|otherwise|warna|lekin|par)\b|\s[-–—]\s|—", re.IGNORECASE)
+_AIMED_AT_READER = re.compile(
+    r"\b(me|us|our|officer|agent|executive|now|immediately|abhi|turant|mujhe|humein|hamein)\b|\d{5,}", re.IGNORECASE)
+# "OTP share na karein" / "share mat karo". A trailing "na" ("bhejo na") means "please".
+_NEGATED_AFTER = re.compile(
+    r"\s*(?:kar\w*\s+)?(?:(?:mat|nahi|nahin|मत|नहीं)(?!\S)|(?:na|न|ना)\s+(?=kar|bata|bhej|de|bol|कर|बता|भेज|दें))",
+    re.IGNORECASE)
+_PLEASE_NA = re.compile(r"(?:\b(?:bhejo|bhejiye|batao|bataiye|karo|kariye|dedo|do|de|bolo)|(?:भेजो|बताओ|करो|दो))\s+$",
+                        re.IGNORECASE)
+# "why not share", "I am not a fraudster", "this is not spam": no instruction is being forbidden.
+_NOT_A_BAN_BEFORE = re.compile(r"\bwhy\s+(?:do\s+)?$", re.IGNORECASE)
+_NOT_A_BAN_AFTER = re.compile(r"\s*(?:a|an|the|any)?\s*(?:fraud\w*|scam\w*|spam\w*|fake|joke|problem|issue|cheat\w*)\b|"
+                              r"\s+(?:a|an)\s+\w+", re.IGNORECASE)
+_CONDITION = re.compile(r"(?:\bif\b|\bin case\b|\bagar\b|अगर|यदि)[^.,;]{0,40}$", re.IGNORECASE)
+_WANT = re.compile(r"\s*(?:want|wish|like|chah\w*)\b", re.IGNORECASE)
+
+
+def _negated(sentence: str, match: re.Match[str]) -> bool:
+    """Whether a negation governs this word: "never share your OTP" yes; "share the OTP, don't tell anyone" no."""
+    if _NEGATED_AFTER.match(sentence[match.end():]):
+        return True
+    before = sentence[max(0, match.start() - 80): match.start()]
+    negations = [n for n in _NEGATION.finditer(before)
+                 if not (n.group(0).lower() in ("na", "ना", "न") and _PLEASE_NA.search(before[: n.start()]))]
+    if not negations:
+        return False
+    last = negations[-1]
+    between = before[last.end():]
+    if _NOT_A_BAN_BEFORE.search(before[: last.start()]) or _NOT_A_BAN_AFTER.match(between):
+        return False
+    # "if you do not want your account blocked, share the OTP"; Hindi puts the negation last: "nahi chahte to"
+    if _CONDITION.search(before[: last.start()]) and (
+            _WANT.match(between) or re.search(r"\b(?:to|toh)\b|तो", between) or "want" in between.lower()):
+        return False
+    if _NEGATED_OTHER.match(between) or _NEGATION_ENDS.search(between):
+        return False
+    if re.search(r"[,;:]\s", between) and _AIMED_AT_READER.search(sentence[match.start(): match.end() + 60]):
+        return False  # "don't call the bank, send us the OTP now"
+    return True
+
+
 _CREDENTIAL = re.compile(
-    r"\b(otp|o\.t\.p|one[\s-]?time[\s-]?password|upi[\s-]?pin|m-?pin|atm[\s-]?pin|pin|cvv|password|"
-    r"net[\s-]?banking (?:id|password|login))\b|ओटीपी|पिन|पासवर्ड",
+    r"\b([o0][\s.\-_*]{0,2}t[\s.\-_*]{0,2}p|one[\s-]?time[\s-]?(?:password|pass ?code)|upi[\s-]?pin|m-?pin|atm[\s-]?pin|"
+    r"pin(?![\s-]*(?:code|location|point|drop))|cvv|password|net[\s-]?banking (?:id|password|login)|"
+    r"(?:verification|security|login|secret|sms)[\s-]?code|(?:six|four|6|4)[\s-]?digit[\s-]?(?:code|number|pin)|"
+    r"code (?:(?:that |which )?(?:we|i)(?: have)?(?: just)? sent|(?:that |which )?you(?: have)?(?: just)? (?:got|received|get)|"
+    r"(?:aaya|aya|mila))|(?:sms|message) (?:wala |me |mein )?code|jo code)\b|ओटीपी|पिन(?!\s*कोड)|पासवर्ड|कोड (?:आया|मिला)",
     re.IGNORECASE,
 )
 _REQUEST = re.compile(
-    r"\b(share|send|tell|give|enter|provide|forward|confirm|batao|bataiye|bata do|bhejo|bhejiye|bhej do|"
-    r"de do|dijiye|reply with)\b|बताएं|बताइए|भेजें|भेजो|दें|दीजिए|शेयर करें",
+    r"\b(share|send|tell|give|enter|provide|forward|confirm|disclose|reveal|submit|type|mention|dictate|furnish|"
+    r"key in|punch in|revert with|write back with|"
+    r"read (?:it |that |me |us )?(?:out|back)|what(?:'s| is) (?:the|your)|batao|bataiye|batado|bata do|batayein|bataye|"
+    r"bataen|batana|bata dijiye|bhejo|bhejiye|bhejna|bhej do|bhej de\w*|de do|de dena|dijiye|bolo|boliye|bol do|"
+    r"likh(?: ?ke| ?kar)?(?: bhejo| bhejna| do)?|reply with)\b|"
+    r"बता(?:एं|एँ|इए|इये|ओ|ना|यें|ये| दो| दें| दीजिए| दीजिये)|भेज(?:ें|ो|िए|िये|ना| दो| दें| दीजिए)|"
+    r"दें|दीजिए|शेयर (?:करें|करो|कीजिए)|लिखें|सुनाएं",
     re.IGNORECASE,
 )
+_WEAK_REQUEST = {"confirm", "enter"}  # "482913 is your OTP to confirm the payment" asks for nothing
+_SEND_IT = re.compile(r"\b(?:share|send|tell|give|forward)\s+(?:me|us)\s+(?:it|that|this|the code|code)\b|"
+                      r"\b(?:share|send|give|forward)\s+(?:it|that|this|the code|code)\s+(?:to|with)\s+(?:me|us|our)\b",
+                      re.IGNORECASE)
+
+# ------------------------------------------------------------------ innocent uses of the same words
+# A password that isn't a money or identity secret.
+_HOUSEHOLD = re.compile(r"\b(?:wi-?fi|netflix|hotstar|spotify|prime video|router|hotspot|zoom|meeting)(?:\s+(?:ka|ki))?\s*$",
+                        re.IGNORECASE)
+_HANDOVER = re.compile(r"\b(?:delivery (?:agent|partner|boy|executive|person)|delivery wale|driver|captain|rider|"
+                       r"start (?:the|your) (?:ride|trip))\b|डिलीवरी", re.IGNORECASE)
+_LOGIN = re.compile(r"\b(?:log ?in|sign ?in|to open (?:the|this|your) (?:attached |enclosed )?"
+                    r"(?:\w+ )?(?:slip|file|pdf|statement|document|attachment))\b", re.IGNORECASE)
+_STAKES = re.compile(r"\b(?:kyc|blocked|suspend\w*|frozen|deactivat\w*|refund|cashback|prize|lottery|reward|"
+                     r"bank account|cancel\w*)\b|खाता|केवाईसी|रिफंड", re.IGNORECASE)
+# Warnings that quote what fraudsters say.
+_REPORTED = re.compile(
+    r"\bif (?:some ?one|any ?one|somebody|anybody|a caller|a person)\b[^.]{0,40}\b(?:asks?|says?|tells?|requests?)\b|"
+    r"\b(?:fraudsters?|scammers?|cheats?|thugs?|imposters?)\b (?:may |might |will |often |can )?"
+    r"(?:ask|call|request|trick|pose|tell|message)\w*|\bfall for\b|\b(?:calls?|messages?|anyone|people) asking\b|"
+    r"धोखेबाज़?|ठग",
+    re.IGNORECASE)
+_TO_SENDER = re.compile(r"\b(?:me|us|our|mujhe|humein|hamein)\b|हमें|मुझे", re.IGNORECASE)
+_ONLY_THERE = re.compile(r"\bonly (?:on|with|in|at|to) (?:our |the )?(?:secure |official )?(?:web ?site|app|delivery|driver)",
+                         re.IGNORECASE)
+
+
+@lru_cache(maxsize=256)
+def _span_of(rx_: re.Pattern[str], text: str) -> tuple[int, int]:
+    """Start of the first and of the last match (-1 if none), scanned once however many words ask."""
+    starts = [m.start() for m in rx_.finditer(text)]
+    return (starts[0], starts[-1]) if starts else (-1, -1)
+
+
+def _reported(sentence: str, match: re.Match[str]) -> bool:
+    marker = _span_of(_REPORTED, sentence)[0]
+    return 0 <= marker < match.start() and _span_of(_TO_SENDER, sentence)[1] < match.start()
+
+
+@lru_cache(maxsize=64)  # asked once per request word; the whole text is rescanned otherwise
+def _money_or_link(text: str) -> bool:
+    return bool(rx.links(text) or _first(_PAYMENT, text))
+
+
+def _innocent_request(text: str, sentence: str, request: re.Match[str]) -> bool:
+    """Handing a code to a delivery rider, typing one to log in, or a warning about people who ask."""
+    if _reported(sentence, request):
+        return True
+    if _money_or_link(text) or _span_of(_CUT_OFF, text)[0] >= 0:
+        return False
+    if _span_of(_ONLY_THERE, sentence)[1] >= request.start():
+        return True
+    if _span_of(_STAKES, text)[0] >= 0:
+        return False
+    if _span_of(_HANDOVER, text)[0] >= 0:
+        return True
+    return request.group(0).lower() == "enter" and _span_of(_LOGIN, sentence)[0] >= 0
+
+
+def benign_credential(text: str) -> bool:
+    """Every code or password request in the text is one of the innocent kinds."""
+    text = fold(clean(text))
+    found = [(s, r) for s in _sentences(text) if _CREDENTIAL.search(s)
+             for r in _REQUEST.finditer(s) if not _negated(s, r)]
+    return bool(found) and all(_innocent_request(text, s, r) for s, r in found)
+
+
+_APK = re.compile(r"\b[\w-]+\.apk\b|\bapk\b", re.IGNORECASE)
+_SECRECY = re.compile(
+    r"\b(?:do not|don'?t|dont|never)\s+(?:tell|inform|disclose (?:this|it) to|talk to|discuss (?:this|it) with)\s+"
+    r"(?:to\s+)?(?:anyone|anybody|any one|your (?:family|bank|parents|wife|husband|friends)|the (?:bank|police))\b|"
+    r"\bkeep (?:this|it) (?:a )?(?:secret|confidential|between us)\b|"
+    r"\bkisi ko (?:bhi )?(?:mat|na) (?:bata\w*|bol\w*)|किसी को (?:भी )?(?:न|ना|मत) (?:बता\S*|बोल\S*)",
+    re.IGNORECASE)
+_SENSITIVE = re.compile(
+    r"\b(aadhaa?r|pan card|bank (?:account )?details|bank passbook|passbook|account (?:number|details)|"
+    r"(?:debit|credit|atm) card (?:details|number|photo)|card (?:details|number))\b|आधार|पासबुक", re.IGNORECASE)
+_SUBMIT = re.compile(r"\b(share|send|provide|submit|upload|forward|whatsapp|enter|fill|bhejo|bhejiye|bhej do)\b|भेजें|भेजो",
+                     re.IGNORECASE)
 _REMOTE_APP = re.compile(
     r"\b(any\s?desk|team\s?viewer|quick\s?support|rust\s?desk|airdroid|screen[\s-]?shar(?:e|ing))\b", re.IGNORECASE
 )
@@ -159,17 +305,41 @@ _FEE = re.compile(
 )
 _FEE_CONTEXT = re.compile(
     r"\b(job|offer|selected|selection|joining|interview|position|hiring|loan|prize|lottery|refund|withdraw|"
-    r"unlock|activate|release|claim|salary|task|commission)\b|नौकरी|लोन|इनाम",
+    r"unlock|activate|release|claim|salary|task|commission|kbc|jeeta|jeeti|inaam)\b|नौकरी|लोन|लॉटरी|इनाम|चयन|वेतन|भर्ती",
     re.IGNORECASE,
 )
 _PAY_TO_UNLOCK = re.compile(
     r"\bpay\b.{0,40}\b(to|for)\s+(activate|unlock|release|withdraw|claim|confirm (?:your )?(?:job|seat|slot))",
     re.IGNORECASE,
 )
-_NO_FEE = re.compile(r"\b(no (?:registration )?fee|free of cost|never (?:ask|charge)|without any fee)\b", re.IGNORECASE)
+# Cancels the fee it names, and nothing later in the message.
+_NO_FEE = re.compile(r"\b(?:no\s+(?:\w+\s+){0,2}?(?:fees?|charges?|deposit)|free of cost|without any (?:\w+ )?(?:fee|charge)s?|"
+                     r"(?:never|do(?:es)? not|don'?t|will not) (?:ask|charge|take|collect)s?\b[^.,;!?]{0,30}?\b(?:fees?|money|"
+                     r"charges?|deposit))\b(?:\s+(?:or|and|nor)\s+(?:\w+\s+)?(?:fees?|charges?|deposit)\b)*", re.IGNORECASE)
+_HIRED = re.compile(r"\b(?:selected|shortlisted|job offer|offer letter|joining|loan (?:is )?approved|lottery|prize|"
+                    r"you have won)\b|चयन|लॉटरी", re.IGNORECASE)
+_RENTAL = re.compile(r"\b(?:flat|room|house|rent|landlord|flatmate|hostel|pg)\b|किराया", re.IGNORECASE)
+# "Send Rs 999 first to get it", "पहले 500 रुपये जमा करें": money before the loan, prize or job arrives.
+_PROMISE = re.compile(r"\b(?:loan|lottery|prize|kbc|lakh|won|winner|jeet\w*|reward|gift|job|selected|refund|inaam)\b|"
+                      r"नौकरी|लॉटरी|इनाम|लोन|जीत", re.IGNORECASE)
+_SEND = r"(?:pay|send|transfer|deposit|bhej\w*|jama|भेज|जमा|भुगतान)"
+_UP_FRONT = re.compile(rf"(?<!\w){_SEND}[^.!?।]{{0,45}}?(?:\b(?:first|in advance)\b|पहले)|"
+                       rf"(?:\b(?:first|advance|pehle)\b|पहले)[^.!?।]{{0,45}}?(?<!\w){_SEND}", re.IGNORECASE)
+_TAX_FIRST = re.compile(rf"(?:\b(?:tax|gst|charges?)\b|टैक्स|शुल्क)[^.!?।]{{0,40}}?(?<!\w){_SEND}", re.IGNORECASE)
+_WON = re.compile(r"\b(?:lottery|prize|kbc|won|winner|jeet\w*)\b|लॉटरी|इनाम|जीत", re.IGNORECASE)
+_MONEY_FIGURE = re.compile(r"₹|\brs\.?\s*\d|\brupa?e?y|रुपय|रुपए|\b(?:money|paise|fees?|charges?|tax|amount)\b|पैसे|शुल्क|टैक्स",
+                           re.IGNORECASE)
+# "I recorded your video and will send it to your contacts unless you pay."
+_EXPOSE = re.compile(
+    r"\b(?:i|we)(?: will|'ll| shall| am going to)\b[^.!?]{0,40}\b(?:send|share|leak|post|upload|publish|forward|viral)\b"
+    r"[^.!?]{0,60}\b(?:contacts?|family|friends|everyone|relatives|online|youtube|facebook)\b|"
+    r"\b(?:video|photo|pic)\w*\b[^.!?]{0,60}\b(?:viral|leak) (?:kar ?d(?:unga|oonga|enge)|ho ?jayeg\w)|"
+    r"(?:वीडियो|फोटो)[^।!?]{0,40}(?:वायरल|भेज) (?:कर )?(?:दूंगा|दूँगा|देंगे)",
+    re.IGNORECASE)
+_PRIVATE_MEDIA = re.compile(r"\b(?:video|photo|pic|footage|webcam|chat)\w*\b|वीडियो|फोटो", re.IGNORECASE)
 _THREAT = re.compile(
     r"\b(disconnect(?:ed|ion)?|(?:will be|has been|is) (?:blocked|suspended|deactivated|frozen|cancell?ed|terminated)|"
-    r"arrest(?:ed)?|warrant|legal action|police|\bfir\b|court|penalty|tonight|today itself|"
+    r"arrest(?:ed)?|warrant|legal action|\bfir\b|penalty|tonight|today itself|"
     r"within \d+\s*(?:hours?|hrs?|mins?|minutes?)|immediately|urgent(?:ly)?|asap|last (?:date|day|chance|warning)|"
     r"expir(?:e|es|ed|ing)|turant|abhi|jaldi|aaj raat|hurry|limited (?:stock|time|period|offer|seats?)|"
     r"only today|ends (?:today|tonight|soon))\b|आज रात|तुरंत|काट दिया जाएगा|बंद कर दिया जाएगा|गिरफ्तार",
@@ -218,21 +388,59 @@ _TOO_GOOD = re.compile(
     r"\bearn\s*(?:₹|rs\.?|inr)?\s*[\d,]+\s*(?:\+\s*)?(?:per|a|/|every|daily)\s*(?:day|hour|task|hr|week)|"
     r"\b(?:daily|per day)\s+(?:income|earning|payment)\b|\bguaranteed\s+(?:returns?|profits?|income|earnings?)\b|"
     r"\b(?:double|triple)\s+your\s+money\b|\b(?:like|subscribe|rate|review)\s+\w*\s*(?:videos?|posts?|hotels?|products?)"
-    r"\s+(?:and|&)\s+earn\b|\bghar\s*baithe\b|घर\s*बैठे|\b\d{1,3}\s*%\s*(?:daily|monthly|weekly)\s*(?:returns?|profits?)",
+    r"\s+(?:and|&)\s+earn\b|\bghar\s*baithe\b|घर\s*बैठे|\b\d{1,3}\s*%\s*(?:daily|monthly|weekly)\s*(?:returns?|profits?)|"
+    r"\b(?:guaranteed|assured|sure[\s-]?shot)\b.{0,40}\d{1,3}\s*%|\b\d{2,3}\s*%\s*(?:returns?|profits?)?\s*(?:per|a|every)\s+(?:day|week|month)\b",
     re.IGNORECASE,
 )
+
+
+# A threat of arrest on its own, or an authority that also accuses the reader. A bare "court" or "police station"
+# is just a place ("the badminton court is booked, pay Rs 200").
+# A promised return no honest investment pays: 5% or more a day, week or month.
+_RATE = r"(?:[5-9]|\d{2,3})\s*%\s*(?:(?:per|a|every|each)\s+|/\s*)?(?:day|week|month|daily|weekly|monthly)"
+_PROMISED_RETURN = re.compile(rf"\b(?:guaranteed|assured|fixed|sure[\s-]?shot|pakka)\b.{{0,60}}\b{_RATE}\b|"
+                              rf"\b{_RATE}\b.{{0,40}}\b(?:returns?|profits?|income|guaranteed|assured)\b|"
+                              r"\b(?:double|triple)\s+your\s+money\b", re.IGNORECASE)
+_CUT_OFF = re.compile(r"\b(block(?:ed)?|suspend(?:ed)?|disconnect(?:ed|ion)?|deactivated?|frozen|freeze|expired?|cut off)\b|"
+                      r"काट दिया|काट दी|बंद (?:कर|हो)|\bband (?:kar|ho)|\bkaat d", re.IGNORECASE)
+
+
+def threatens_cut_off(text: str) -> bool:
+    """"Your account will be blocked", "बिजली कनेक्शन काट दिया जाएगा"."""
+    return bool(_CUT_OFF.search(text))
 
 
 _LAW_THREAT = re.compile(
-    r"\b(arrest(?:ed)?|warrant|digital arrest|cbi|ed officer|enforcement directorate|narcotics|ncb|"
-    r"police|court|fir|legal case|money laundering|customs officer|jail)\b|गिरफ्तार|पुलिस|वारंट",
+    r"\b(arrest(?:ed)?|warrant|digital arrest|jail(?:ed)?|money laundering|legal case|"
+    r"(?:fir|case|complaint)\s+(?:is |has been |will be )?(?:registered|filed|lodged)\s+(?:against|on|in your)|"
+    r"(?:fir|case) against you)\b|गिरफ्तार|वारंट",
     re.IGNORECASE,
 )
+_LAW_AUTHORITY = re.compile(
+    r"\b(cbi|ed officer|enforcement directorate|narcotics|ncb|police|court|customs officer|cyber crime)\b|पुलिस",
+    re.IGNORECASE,
+)
+_ACCUSATION = re.compile(
+    r"\b(drugs?|illegal|seized|smuggl\w*|fake passports?|investigation|your (?:aadhaa?r|sim|name|parcel|account)|"
+    r"aapke (?:naam|aadhaa?r|account|parcel)|verification)\b|ड्रग्स|अवैध|आपके (?:नाम|आधार)",
+    re.IGNORECASE,
+)
+_NEVER_ASKS = re.compile(r"\b(?:never|do(?:es)? not|don'?t|doesn'?t)\s+(?:ask|demand|call|collect|arrest|make)\b", re.IGNORECASE)
+# Aimed squarely at the reader: advice wording around it doesn't defuse it.
+_THREAT_TO_READER = re.compile(
+    r"\byou(?:'re| are| will| shall| have been)\b[^.]{0,40}\b(?:arrest\w*|jail)|\b(?:arrest|case|fir|warrant)\b[^.]{0,30}"
+    r"\b(?:against you|on your name|in your name)\b|\bwill arrest you\b|\baap\w*\b[^.]{0,40}\b(?:arrest|giraftar)|"
+    r"आप\S*[^।]{0,30}गिरफ्तार", re.IGNORECASE)
+_SECOND_PERSON = re.compile(r"\b(?:you|your|aap\w*|tum\w*)\b|आप|तुम", re.IGNORECASE)
+# News about somebody else: "police arrested a chain snatcher", "he was arrested".
+_SOMEONE_ELSE = re.compile(r"\b(?:he|she|they|him|them)\b|\barrested (?:a|an|the|two|three|some)\b|"
+                           r"\b(?:snatcher|thief|accused|suspect|gang)\b", re.IGNORECASE)
 _HOLD_ON_CALL = re.compile(r"video call|skype|stay on (?:the )?call|call par (?:raho|rahe|rahiye)|disconnect mat", re.IGNORECASE)
 _UPI_LIKE = re.compile(r"\b[a-z0-9._-]{2,64}@[a-z]{2,20}\b(?!\.[a-z0-9])", re.IGNORECASE)
 # Fraud-safety advice mentions police and money too ("report to 1930", "beware") — not a threat.
 _ADVISORY = re.compile(r"\breport (?:it|this|to)|helpline|\b1930\b|cybercrime\.gov|beware|alert:", re.IGNORECASE)
-_MONEY_WORDS = re.compile(r"\b(deposit|bhejo|bhejiye|transfer|send|pay|paise|amount)\b|₹|\brs\.?\s*\d", re.IGNORECASE)
+_MONEY_WORDS = re.compile(r"\b(deposit|bhejo|bhejiye|transfer|send|pay|paise|amount)\b|₹|\brs\.?\s*\d|पैसे|रुपये|रुपए|जमा कर|जुर्माना",
+                          re.IGNORECASE)
 # A UPI ID in a transaction notice ("Rs 1,250 debited … to VPA swiggy@icici") names the payee of a payment
 # already made. It is a request only when the reader is asked to pay, send, deposit or return money.
 _TXN_NOTICE = re.compile(r"\b(debited|credited|received|paid to|sent to|transferred to|txn|upi ref|ref\.? no)\b"
@@ -246,6 +454,27 @@ def upi_is_requested(text: str, raw: str) -> bool:
         if raw in sentence:
             return not (_TXN_NOTICE.search(sentence) and not _PAY_ASK.search(sentence))
     return True
+
+
+# What a message asks the reader to do. Any of these stops Scamurai saying everything is confirmed.
+_ASK = re.compile(
+    r"\b(?:send|share|tell|disclose|reveal|read (?:it |that |me |us )?(?:out|back)|type|reply|respond|enter|give|provide|"
+    r"forward|submit|upload|scan|install|download|click|tap|approve|accept|transfer|deposit|fill|"
+    r"revert|write|dictate|furnish|mention|visit|key in|punch in|get back|open (?:the|this|our|that)|"
+    r"bhej\w*|batao|bataiye|batado|batayein|bataye|bata do|bolo|boliye|likh\w*|jama|kijiye)\b|"
+    r"(?<!amazon )(?<!google )(?<!phone )\bpay\b(?! later)|"
+    r"\b(?:please|kindly|pls|plz)\s+(?!do not|don'?t|never|note|ignore|call)\w+|"
+    r"\b(?:update|verify|confirm|complete)\s+(?:your|the|my|this|now|kyc|karo|karein|kare)\b|\b(?:kyc|pan) update\s+(?:now|kar)|"
+    r"\b(?:message|msg|whats ?app|ping|dm|text|chat)\s+(?:us|me|our|on|to|at|\+?\d)|\b(?:on|via) (?:whats ?app|telegram)\b|"
+    r"भेज|बताए|बताइ|बताओ|बताना|बता द|जमा कर|भुगतान कर|डालें|स्कैन|क्लिक|डाउनलोड|इंस्टॉल|अपडेट करें|सत्यापित करें|"
+    r"शेयर|दीजिए|दीजिये",
+    re.IGNORECASE,
+)
+
+
+def asks_something(text: str) -> bool:
+    """The reader is asked to pay, hand something over, install, click or get in touch."""
+    return any(_first(_ASK, sentence) for sentence in _sentences(fold(clean(text))))
 
 
 def _sentences(text: str) -> list[str]:
@@ -266,46 +495,158 @@ def _quote(sentence: str, match: re.Match[str] | None) -> str:
     return ("…" if lo else "") + window
 
 
+def _credential_request(text: str, sentence: str, previous: str) -> re.Match[str] | None:
+    requests = [r for r in _REQUEST.finditer(sentence)
+                if not _negated(sentence, r) and not _innocent_request(text, sentence, r)]
+    for cred in _CREDENTIAL.finditer(sentence):
+        if cred.group(0).lower() in ("password", "पासवर्ड") and _HOUSEHOLD.search(sentence[: cred.start()]) \
+                and not (_money_or_link(text) or _STAKES.search(text)):
+            continue
+        for req in requests:
+            if req.start() < cred.start():
+                if cred.start() - req.end() <= 60:
+                    return cred
+            elif (req.start() - cred.end() <= 60 and req.group(0).lower() not in _WEAK_REQUEST
+                  and not re.search(r"\bto\s+$", sentence[: req.start()], re.IGNORECASE)):
+                return cred  # "OTP batao", "the OTP you got, send it here"; not "OTP to send Rs 500"
+    # "You received an OTP. Send it to me."
+    it = _SEND_IT.search(sentence)
+    return it if it and not _negated(sentence, it) and _CREDENTIAL.search(previous) else None
+
+
+def is_negated_quote(quote: str) -> bool:
+    """Safety advice the reader mistook for a request ("Never share your OTP")."""
+    verb = _REQUEST.search(quote) or _REMOTE_APP.search(quote) or _APK.search(quote)
+    return bool(verb and _negated(quote, verb))
+
+
+def _first(rx: re.Pattern[str], sentence: str) -> re.Match[str] | None:
+    """First match that no negation governs."""
+    return next((m for m in rx.finditer(sentence) if not _negated(sentence, m)), None)
+
+
+def _law_threat(text: str) -> tuple[str, re.Match[str]] | None:
+    accused = _ACCUSATION.search(text)
+    for sentence in _sentences(text):
+        aimed = _THREAT_TO_READER.search(sentence)
+        if not aimed and (_ADVISORY.search(sentence) or _NEVER_ASKS.search(sentence)) and not _first(_PAY_ASK, sentence):
+            continue
+        if not aimed and _SOMEONE_ELSE.search(sentence) and not _SECOND_PERSON.search(sentence):
+            continue
+        threat = _LAW_THREAT.search(sentence) or (_LAW_AUTHORITY.search(sentence) if accused else None)
+        # "you will not be arrested if you pay" is still a threat
+        if threat and (aimed or not _negated(sentence, threat) or re.search(r"\b(if|agar)\b", sentence, re.IGNORECASE)):
+            return sentence, threat
+    return None
+
+
+def _fee_charged(sentence: str) -> re.Match[str] | None:
+    waived = [m.span() for m in _NO_FEE.finditer(sentence)]
+    return next((m for m in _FEE.finditer(sentence)
+                 if not _negated(sentence, m) and not any(a <= m.start() < b for a, b in waived)), None)
+
+
+def _upfront_fee(text: str, sentence: str) -> re.Match[str] | None:
+    fee, unlock = _fee_charged(sentence), _PAY_TO_UNLOCK.search(sentence)
+    if unlock:
+        return unlock
+    # A deposit on a flat between people who know each other is rent, not an advance fee.
+    if _RENTAL.search(text) and not (rx.links(text) or _UPI_LIKE.search(text)):
+        return None
+    # "You are selected. … Send the registration fee to hr@ybl": job and fee are often in separate sentences
+    if fee and (_FEE_CONTEXT.search(sentence) or (
+            _PAY_ASK.search(sentence) and (_HIRED.search(text) or (_FEE_CONTEXT.search(text) and _UPI_LIKE.search(sentence))))):
+        return fee
+    if _PROMISE.search(text) and _MONEY_FIGURE.search(sentence):
+        first = _first(_UP_FRONT, sentence)
+        if first:
+            return first
+    return _first(_TAX_FIRST, sentence) if _WON.search(text) else None
+
+
+def _remote_access(text: str, sentence: str) -> re.Match[str] | None:
+    remote = _first(_REMOTE_APP, sentence)
+    if not remote or _reported(sentence, remote) or re.search(
+            r"\b(?:install|download|use|open)\w*\s+(?:mat|nahi|na\s+kar)\b", sentence, re.IGNORECASE):
+        return None
+    # "We are screen sharing in standup" has nothing to do with money.
+    if remote.group(0).lower().startswith("screen") and not (
+            _STAKES.search(text) or re.search(r"\b(?:bank|upi|payment|otp|card|customer care|officer|police|cbi)\b",
+                                              text, re.IGNORECASE)):
+        return None
+    return remote
+
+
 def detect_message_patterns(text: str) -> list[PatternHit]:
     """Deterministic message-level warning signs, each with the passage that triggered it."""
     hits: list[PatternHit] = []
     seen: set[str] = set()
+    shown = clean(text)
+    text = fold(shown)
 
     def add(signal: str, sentence: str, match: re.Match[str] | None, detail: str = "") -> None:
         if signal in seen:
             return
         seen.add(signal)
-        hits.append(PatternHit(signal, _clip(_quote(sentence, match)), detail))
+        quote = _quote(sentence, match)
+        core = quote.lstrip("…")
+        at = text.find(core)
+        if at >= 0:  # matched on the folded text, quoted as written
+            quote = quote[: len(quote) - len(core)] + shown[at: at + len(core)]
+        hits.append(PatternHit(signal, _clip(quote), detail))
 
+    previous = ""
     for sentence in _sentences(text):
-        negated = bool(_NEGATION.search(sentence))
-        cred, req = _CREDENTIAL.search(sentence), _REQUEST.search(sentence)
-        if not negated and cred and req:
+        cred = _credential_request(text, sentence, previous)
+        previous = sentence
+        if cred:
             add("credential_request", sentence, cred, "credential")
-        remote = _REMOTE_APP.search(sentence)
-        if not negated and remote:
+        remote = _remote_access(text, sentence)
+        if remote:
             add("credential_request", sentence, remote, "remote_access")
-        fee, unlock = _FEE.search(sentence), _PAY_TO_UNLOCK.search(sentence)
-        if (fee and _FEE_CONTEXT.search(sentence) and not _NO_FEE.search(sentence) and not negated) or unlock:
-            add("upfront_fee", sentence, fee or unlock)
+        apk = _first(_APK, sentence)
+        # "send me the apk of that game" asks the reader for a file; it doesn't ask them to install one.
+        if apk and not (re.search(r"\b(?:send|share) (?:me|us)\b", sentence, re.IGNORECASE) and not _money_or_link(text)
+                        and not re.search(r"\binstall", text, re.IGNORECASE)):
+            add("app_install_request", sentence, apk)
+        private = _SENSITIVE.search(sentence)
+        if private and any(abs(s.start() - private.start()) <= 80 for s in _SUBMIT.finditer(sentence)
+                           if not _negated(sentence, s)):
+            add("sensitive_data_request", sentence, private)
+        fee = _upfront_fee(text, sentence)
+        if fee:
+            add("upfront_fee", sentence, fee)
         threat = _THREAT.search(sentence)
         if threat:
             add("threat_or_urgency", sentence, threat)
-        pay = _PAYMENT.search(sentence)
-        if pay and not negated:
+        pay = _first(_PAYMENT, sentence)
+        if pay:
             add("payment_request", sentence, pay)
-        for rx in _AI_INJECTION:
-            inj = rx.search(sentence)
+        for pattern in _AI_INJECTION:
+            inj = pattern.search(sentence)
             if inj:
                 add("ai_injection_text", sentence, inj)
                 break
         good = _TOO_GOOD.search(sentence)
         if good:
-            add("too_good_to_be_true", sentence, good, "task" if _TASK_PAYOUT.search(text) else "")
+            detail = "task" if _TASK_PAYOUT.search(text) else "investment" if _PROMISED_RETURN.search(text) else ""
+            add("too_good_to_be_true", sentence, good, detail)
+    # Money demanded under threat of exposing private pictures.
+    if _PRIVATE_MEDIA.search(text) and (_MONEY_FIGURE.search(text) or _first(_PAYMENT, text)):
+        for sentence in _sentences(text):
+            expose = _first(_EXPOSE, sentence)
+            if expose:
+                add("extortion_threat", sentence, expose, "exposure")
+                break
     # Money (or an open video call) demanded under threat of arrest: police, CBI and courts never do this.
-    threat_sentence = next((s for s in _sentences(text) if _LAW_THREAT.search(s) and not _NEGATION.search(s)
-                            and not _ADVISORY.search(s)), None)
-    if threat_sentence and (_PAYMENT.search(text) or _HOLD_ON_CALL.search(text) or _UPI_LIKE.search(text)
-                            or _MONEY_WORDS.search(text)):
-        add("extortion_threat", threat_sentence, _LAW_THREAT.search(threat_sentence))
+    threat_hit = _law_threat(text)
+    if threat_hit and (_first(_PAYMENT, text) or _HOLD_ON_CALL.search(text) or _UPI_LIKE.search(text)
+                       or _MONEY_WORDS.search(text)):
+        add("extortion_threat", *threat_hit)
+    # "Don't tell anyone" is how scammers isolate people. In "482913 is your OTP. Do not tell anyone" it's advice.
+    if not _CREDENTIAL.search(text) or "credential_request" in seen:
+        for sentence in _sentences(text):
+            secret = _SECRECY.search(sentence)
+            if secret:
+                add("secrecy_request", sentence, secret)
     return hits

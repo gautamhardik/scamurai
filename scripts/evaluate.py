@@ -37,6 +37,8 @@ async def main() -> int:
     ap.add_argument("--live", action="store_true", help="use the real AI reader and SerpApi (spends credits)")
     ap.add_argument("--ids", help="comma-separated message ids to run (default: all)")
     ap.add_argument("--out", help="write results JSON here")
+    ap.add_argument("--messages", default=str(ROOT / "eval" / "messages.json"),
+                    help="another labelled set in the same format, ideally one the rules were never tuned on")
     args = ap.parse_args()
 
     if not args.live:  # isolate: no keys, throwaway data dir, so nothing is spent or cached
@@ -50,7 +52,7 @@ async def main() -> int:
 
     settings = Settings(_env_file=None) if not args.live else Settings()
     investigator = Investigator(settings, Store(settings.db_path))
-    messages = json.loads((ROOT / "eval" / "messages.json").read_text(encoding="utf-8"))["messages"]
+    messages = json.loads(Path(args.messages).read_text(encoding="utf-8"))["messages"]
     if args.ids:
         wanted = set(args.ids.split(","))
         messages = [m for m in messages if m["id"] in wanted]

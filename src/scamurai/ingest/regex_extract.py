@@ -9,11 +9,29 @@ import phonenumbers
 
 from scamurai.knowledge import domains
 
+# Latin, Greek, Cyrillic and Armenian letters, so a look-alike domain is read whole.
+_LETTERS = "a-z\u00c0-\u024f\u0261\u0370-\u03ff\u0400-\u052f\u0561-\u0587"
+_L = "0-9" + _LETTERS
 _URL = re.compile(
     r"(?:h(?:tt|xx)ps?://|www\.)[^\s<>\"'`]+"
-    r"|\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.|\[\.\]|\(\.\)))+[a-z]{2,24}(?:/[^\s<>\"'`]*)?",
+    rf"|(?<![{_L}_-])(?<![{_L}_-]\.)(?:[{_L}_](?:[{_L}_-]{{0,61}}[{_L}_])?(?:\.|\[\.\]|\(\.\)))+(?:xn--[a-z0-9-]{{2,59}}|[{_LETTERS}]{{2,24}})(?![{_L}_-])"
+    r"(?:/[^\s<>\"'`]*)?"
+    r"|(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?/[^\s<>\"'`]*",
     re.IGNORECASE,
 )
+# Addresses written so that filters miss them: "sbi-kyc dot in", "sbi-kyc . in", "sbi-kyc。in".
+_TLD = r"(?:co\.in|com|in|net|org|co|xyz|top|online|site|info|shop|live)"
+_SPACED_DOT = [
+    re.compile(rf"(?<=[a-z0-9]) *[。｡] *(?={_TLD}\b)", re.IGNORECASE),
+    re.compile(rf"(?<=[a-z0-9]) +\.(?={_TLD}\b)", re.IGNORECASE),  # "tinyurl .com"
+    # "We met . In the evening" is not an address: spaces on both sides need a hyphenated name or a lower-case ending
+    re.compile(rf"(?<=[a-z0-9]) +\. +(?=(?-i:{_TLD})\b)", re.IGNORECASE),
+    # "connect the dot in the picture" is not a link: a plain word needs the address to end right there
+    re.compile(rf"(?:(?<=[a-z0-9]-[a-z0-9]{{2}})|(?<=[a-z0-9]-[a-z0-9]{{3}})|(?<=-[a-z]{{4}})|(?<=-[a-z]{{6}})) +dot +"
+               rf"(?={_TLD}\b)", re.IGNORECASE),
+    re.compile(r"(?<=[a-z0-9]) +dot +(?=(?:com|co dot in|xyz|top)\b)|(?<=[a-z0-9]) +dot +(?=in(?:/|[.,;!?]|$))",
+               re.IGNORECASE),
+]
 _EMAIL = re.compile(r"\b[a-z0-9._%+-]{1,64}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){0,8}\.[a-z]{2,24}\b", re.IGNORECASE)
 _UPI = re.compile(r"\b[a-z0-9._-]{2,64}@[a-z]{2,20}\b(?!\.[a-z0-9])(?!@)", re.IGNORECASE)
 _TOLL_FREE = re.compile(r"\b1(?:800|860)[\s-]?\d{2,4}[\s-]?\d{2,4}(?:[\s-]?\d{2,4})?\b")
@@ -31,6 +49,7 @@ class Found:
     raw: str
     value: str
     kind: str
+    obfuscated: bool = False  # written so as to disguise where it goes
 
 
 def phones(text: str) -> list[Found]:
@@ -47,10 +66,10 @@ def phones(text: str) -> list[Found]:
             continue
         e164 = phonenumbers.format_number(num, phonenumbers.PhoneNumberFormat.E164)
         out.setdefault(e164, Found(match.raw_string.strip(), e164, "mobile" if national[0] in "6789" else "landline"))
-    for match in _TOLL_FREE.finditer(text):
-        digits = re.sub(r"\D", "", match.group(0))
+    for m in _TOLL_FREE.finditer(text):
+        digits = re.sub(r"\D", "", m.group(0))
         if 8 <= len(digits) <= 11 and not any(f.value.endswith(digits) for f in out.values()):
-            out.setdefault(digits, Found(match.group(0).strip(), digits, "toll_free"))
+            out.setdefault(digits, Found(m.group(0).strip(), digits, "toll_free"))
     return list(out.values())
 
 
@@ -78,10 +97,17 @@ def phone_display(value: str) -> str:
     return value
 
 
-def urls(text: str) -> list[Found]:
+def links(text: str) -> list[Found]:
+    """Every web link, in order (`value` is its host). The same host can appear with different paths."""
+    text = text.replace("\\", "/")  # browsers read "\" as "/"
+    plain = text
+    for pattern in _SPACED_DOT:
+        plain = pattern.sub(".", plain)
+    disguised = plain != text
+    text, original = plain, text
     # "amazonhr.jobs@ybl" is a UPI ID, not the website amazonhr.jobs (.jobs is a real TLD)
     taken = [m.span() for m in _EMAIL.finditer(text)] + [m.span() for m in _UPI.finditer(text)]
-    out: dict[str, Found] = {}
+    out: list[Found] = []
     for m in _URL.finditer(text):
         if any(s <= m.start() < e for s, e in taken) or text[m.end():m.end() + 1] == "@":
             continue
@@ -91,10 +117,55 @@ def urls(text: str) -> list[Found]:
             continue
         if domains.suffix_of(host).split(".")[-1].lower() in _FILE_EXT:
             continue
-        if re.fullmatch(r"[\d.]+", host):
+        if domains.is_ip(host) and not (domains.is_public_ip(host) and ("/" in raw or ":" in raw)):
             continue
-        out.setdefault(host, Found(raw, host, "url"))
+        userinfo = re.match(r"https?://[^/?#]*\.[^/?#]*@", raw, re.IGNORECASE)
+        obfuscated = bool(userinfo) or (disguised and raw not in original)
+        out.append(Found(raw, host, "url", obfuscated))
+    return out
+
+
+def urls(text: str) -> list[Found]:
+    """One entry per host."""
+    out: dict[str, Found] = {}
+    for link in links(text):
+        out.setdefault(link.value, link)
     return list(out.values())
+
+
+_DIGIT_WORD = (r"(?:zero|one|two|three|four|five|six|seven|eight|nine|double|triple|"
+               r"shunya|ek|do|teen|char|chaar|paanch|panch|chhe|chhah|saat|aath|nau|"
+               r"शून्य|एक|दो|तीन|चार|पांच|पाँच|छह|छः|सात|आठ|नौ|\d)")
+_SPELLED_NUMBER = re.compile(rf"(?<!\w){_DIGIT_WORD}(?:[\s,.-]+{_DIGIT_WORD}){{6,}}(?!\w)", re.IGNORECASE)
+_HANDLE = re.compile(r"(?<![\w@./])@[a-z][a-z0-9_.]{3,}\b", re.IGNORECASE)
+
+
+# Digits broken up with odd characters ("98765*43210") or with letters for digits ("9876O43210").
+_BROKEN_NUMBER = re.compile(r"(?<![\w@./])\+?(?:[\dOoIl][*_|~#^=•·]{0,3}){8,}[\dOoIl](?![\w@])")
+_NAMED_ID = re.compile(
+    r"\b(?:telegram|whats ?app|signal|instagram|insta|skype)\b[^.\n]{0,20}?\b(?:id|handle|user ?name)\b\s*[:\-]?\s*\S+",
+    re.IGNORECASE)
+_QR = re.compile(r"\bqr\b|क्यूआर", re.IGNORECASE)
+_BANK_CODE = re.compile(r"\bifsc\b|\b[A-Z]{4}0[A-Z0-9]{6}\b", re.IGNORECASE)
+
+
+def _broken_numbers(text: str) -> int:
+    return sum(1 for m in _BROKEN_NUMBER.finditer(text)
+               if sum(c.isdigit() for c in m.group(0)) >= 7 and not m.group(0).lstrip("+").isdigit())
+
+
+def unsearchable_contacts(text: str) -> int:
+    """Ways to reach (or pay) the sender that can't be looked up: "@sbi_help", a number spelled in words or broken
+    up, a QR code, a bank account and IFSC code."""
+    found = sum(1 for rx in (_HANDLE, _SPELLED_NUMBER, _NAMED_ID) for _ in rx.finditer(text))
+    return found + _broken_numbers(text) + bool(_QR.search(text)) + bool(_BANK_CODE.search(text))
+
+
+def without_addresses(text: str) -> str:
+    """The text with links, emails and payment IDs blanked out: "google" in a Forms link isn't a claim to be Google."""
+    for rx in (_EMAIL, _UPI, _URL):
+        text = rx.sub(" ", text)
+    return text
 
 
 def emails(text: str) -> list[Found]:

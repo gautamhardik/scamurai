@@ -25,7 +25,7 @@ from scamurai.models import (
     RiskReport,
     Signal,
 )
-from scamurai.risk.engine import Evaluation
+from scamurai.risk.engine import CONFIRMING, Evaluation
 from scamurai.risk.signals import REGISTRY
 
 log = logging.getLogger("scamurai.report")
@@ -63,6 +63,7 @@ def independent_sources(signals: list[Signal], book: EvidenceBook, polarity: str
     for s in signals:
         if s.polarity != polarity or REGISTRY[s.id].category == "message":
             continue
+        domains_seen.update(s.facts.get("domains") or [])  # all the sites a flag counts, not only the cited ones
         for item in book.get(s.evidence_ids):
             if item.kind not in ("message_span",) and (item.domain or item.data.get("source")):
                 domains_seen.add(item.domain or item.data["source"])
@@ -110,13 +111,16 @@ def build_report(
         else:
             headline = HEADLINES[lang]["LOW_RISK"]
     else:
-        headline = HEADLINES[lang]["UNVERIFIED"]
+        confirming = next((s for s in signals if s.id in CONFIRMING), None) if "partly_confirmed" in evaluation.caps else None
+        headline = (fmt(HEADLINES[lang]["UNVERIFIED:partial"], {"official": confirming.facts.get("official")})
+                    if confirming else HEADLINES[lang]["UNVERIFIED"])
 
     done = sum(1 for c in checks if c.status in ("done", "no_results"))
     planned = sum(1 for c in checks if c.status != "skipped_budget")
-    n_sources = independent_sources(signals, book, "trust" if level == "LOW_RISK" else "risk")
+    n_sources = independent_sources(signals, book,
+                                    "trust" if level == "LOW_RISK" or "partly_confirmed" in evaluation.caps else "risk")
     confidence_reason = (fmt(UI[lang]["confidence"], {"done": done, "planned": planned, "n": n_sources})
-                         if planned else UI[lang]["confidence_none"])
+                         if planned else UI[lang]["confidence_list" if level == "LOW_RISK" else "confidence_none"])
     if level == "UNVERIFIED" and not verifiable_entities(graph):
         confidence_reason = UI[lang]["confidence_nothing"]
 
@@ -191,6 +195,8 @@ def recommendations(level: str, graph: ClaimGraph, signals: list[Signal], offici
     else:
         out.append("unverified")
         out.append("official_channel" if official else "official_channel_generic")
+    if "app_install_request" in ids:
+        out.insert(0, "dont_install")
     if "credential_request" in ids:
         out.append("otp_never")
     if "upfront_fee" in ids and graph.scam_type == "job_offer":

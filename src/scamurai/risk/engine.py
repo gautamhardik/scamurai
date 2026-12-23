@@ -1,14 +1,19 @@
 """Deterministic risk engine.
 
-    R = 1 − Π(1 − w·c) over risk signals        (noisy-OR: independent warning signs add up)
-    T = 1 − Π(1 − v·c) over trust signals
-    score = round(100 · R · (1 − 0.75·T))       (risk points, not a probability)
+    trust(s) = 1 − Π(1 − v·c) over the trust signals about the same item (number, link, company) as s
+    score    = round(100 · (1 − Π(1 − w·c·(1 − 0.75·trust(s)))))   (risk points, not a probability)
+
+Independent warning signs add up. Confirmation is per item: a real helpline quoted in a message says
+nothing about the link, second number or OTP request next to it, so it can't lower their weight.
 
 Gates keep weak evidence from producing strong verdicts:
   G1  HIGH needs an identity/web signal with c ≥ .6 and w·c ≥ .25, or a critical message signal.
   G2  With no identity/web signal and no critical signal, the score is capped at 55.
   G3  Official confirmation + risk evidence on the same entity → at most SUSPICIOUS ("mixed").
-  G4  LOW needs positive confirmation (a trust signal with w·c ≥ .3); otherwise a low score is UNVERIFIED.
+  G4  LOW needs an official page listing the number, or links on the official domain. A real job listing,
+      a Maps pin or a plausible price says nothing about who sent the message.
+  G5  LOW also needs every number, link, email and payment ID in the message to be confirmed, no warning
+      sign of any kind, and nothing asked of the reader. Otherwise it is UNVERIFIED.
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ HIGH_THRESHOLD = 65
 SUSPICIOUS_THRESHOLD = 35
 MESSAGE_ONLY_CAP = 55
 TRUST_FLOOR = 0.3  # w·c of the weakest trust signal that can support a "no major warning signs" verdict
+CONFIRMING = {"phone_on_official_site", "domain_official"}
 CONTRADICTING = {"phone_reported", "domain_reported", "brand_lookalike_domain", "official_domain_mismatch"}
 
 
@@ -48,17 +54,26 @@ def evaluate(
     verifiable: int,
     checks_with_results: int,
     independent_sources: int,
+    unconfirmed: int = 0,
+    asks: bool = False,
 ) -> Evaluation:
+    """`unconfirmed`: numbers, links, emails and payment IDs in the message that no official source confirmed.
+    `asks`: the message asks the reader to pay, hand something over, install, click or get in touch."""
     risk = [s for s in signals if s.polarity == "risk"]
     trust = [s for s in signals if s.polarity == "trust"]
     r = _noisy_or([s.contribution for s in risk])
     t = _noisy_or([s.contribution for s in trust])
-    raw = 100 * r * (1 - 0.75 * t)
+
+    def discounted(s: Signal) -> float:
+        about = [x.contribution for x in trust if set(x.entity_ids) & set(s.entity_ids)]
+        return s.contribution * (1 - 0.75 * _noisy_or(about))
+
+    raw = 100 * _noisy_or([discounted(s) for s in risk])
     caps: list[str] = []
 
     evidence_signals = [s for s in risk if REGISTRY[s.id].category in ("identity", "web")]
     critical = any(REGISTRY[s.id].critical for s in risk)
-    strong = any(s.confidence >= 0.6 and s.contribution >= 0.25 for s in evidence_signals)
+    strong = any(s.confidence >= 0.6 and discounted(s) >= 0.25 for s in evidence_signals)
 
     if not evidence_signals and not critical and raw > MESSAGE_ONLY_CAP:
         raw = MESSAGE_ONLY_CAP
@@ -66,7 +81,7 @@ def evaluate(
 
     contradiction = False
     for ts in trust:
-        if ts.id in ("phone_on_official_site", "domain_official") and ts.contribution >= 0.5:
+        if ts.id in CONFIRMING and ts.contribution >= 0.5:
             for rs in risk:
                 if rs.id in CONTRADICTING and set(rs.entity_ids) & set(ts.entity_ids):
                     contradiction = True
@@ -85,11 +100,13 @@ def evaluate(
         level = "SUSPICIOUS"
         if contradiction:
             caps.append("contradiction_cap")
-    elif coverage >= 0.6 and verifiable >= 1 and any(s.contribution >= TRUST_FLOOR for s in trust):
-        # Reassurance needs positive confirmation (official page, official domain, a real listing).
-        # Searches that merely returned something prove nothing, and a plausible price or a Maps pin
-        # alone is too weak: an unconfirmed message stays UNVERIFIED.
-        level = "LOW_RISK"
+    elif critical:
+        level = "SUSPICIOUS"  # an OTP, fee, extortion or app-install demand is never merely "couldn't verify"
+    elif coverage >= 0.6 and verifiable >= 1 and any(
+            s.id in CONFIRMING and s.contribution >= TRUST_FLOOR for s in trust):
+        level = "UNVERIFIED" if risk or unconfirmed or asks else "LOW_RISK"
+        if level == "UNVERIFIED":
+            caps.append("partly_confirmed")
     else:
         level = "UNVERIFIED"
 
@@ -99,7 +116,8 @@ def evaluate(
     if level == "UNVERIFIED" or contradiction:
         confidence = "low"
     elif coverage >= 0.8 and (independent_sources >= 2 or deterministic_identity
-                              or (level == "LOW_RISK" and any(s.contribution >= 0.5 for s in trust))):
+                              or (level == "LOW_RISK" and checks_with_results
+                                  and any(s.contribution >= 0.5 for s in trust))):
         confidence = "high"
     elif coverage >= 0.5:
         confidence = "medium"

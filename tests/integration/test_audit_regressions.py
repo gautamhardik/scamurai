@@ -191,8 +191,8 @@ def _png(w: int, h: int) -> bytes:
 
 def test_prune_drops_expired_search_cache(tmp_path):
     store = Store(tmp_path / "s.sqlite3")
-    store.cache_put("old", "google", {"q": "98765 11111"}, {"organic_results": []}, ttl_s=-1)
-    store.cache_put("new", "google", {"q": "x"}, {"organic_results": []}, ttl_s=3600)
+    store.cache_put("old", "google", {"organic_results": []}, ttl_s=-1)
+    store.cache_put("new", "google", {"organic_results": []}, ttl_s=3600)
     store.prune()
     rows = {r[0] for r in store._conn.execute("SELECT key FROM search_cache")}
     assert rows == {"new"}
