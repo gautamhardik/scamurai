@@ -23,7 +23,8 @@ def test_styles_and_scripts_load_nothing_from_outside() -> None:
     css = (STATIC / "app.css").read_text(encoding="utf-8")
     for ref in re.findall(r'url\("(/static/[^"]+)"\)', css):
         assert (STATIC / ref.removeprefix("/static/")).is_file(), ref
-    assert (STATIC / "fonts" / "bricolage-grotesque.LICENSE.txt").is_file()
+    for font in (STATIC / "fonts").glob("*.woff2"):  # every font ships with its licence
+        assert (STATIC / "fonts" / (font.name.split("-latin")[0].split("-devanagari-4")[0] + ".LICENSE.txt")).is_file(), font.name
 
 
 def test_page_works_without_motion_or_webgl() -> None:

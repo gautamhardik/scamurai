@@ -1,5 +1,5 @@
-// The 3D background: a faceted "guardian" orb, a wire shell, orbit rings with six satellites (one per
-// search engine) and a field of drifting particles. Plain WebGL2, no library: the page stays small and
+// The 3D background, drawn like a woodblock print: a faceted ink stone in front of a flat sun disc, a
+// wire shell, orbit rings with six satellites (one per search engine) and drifting ink specks. Plain WebGL2, no library: the page stays small and
 // the content security policy stays strict. The orb follows whichever [data-orb] element is on screen,
 // and its colour and shape follow the state of the check (idle, scanning, or the verdict).
 
@@ -25,7 +25,7 @@ void main() {
 const FS_ORB = `#version 300 es
 precision highp float;
 in vec3 vW; in vec3 vL; in float vD;
-uniform vec3 uCam, uA, uB;
+uniform vec3 uCam, uA;
 uniform float uTime, uScan, uAlpha;
 out vec4 o;
 void main() {
@@ -35,11 +35,11 @@ void main() {
   float fres = pow(1.0 - max(dot(n, v), 0.0), 2.4);
   float key = max(dot(n, normalize(vec3(0.5, 0.8, 0.6))), 0.0);
   float fill = max(dot(n, normalize(vec3(-0.7, -0.3, 0.4))), 0.0);
-  vec3 col = vec3(0.022, 0.026, 0.045);
-  col += uA * (fres * 1.25 + pow(key, 6.0) * 0.55);
-  col += uB * (fill * 0.28 + max(vD, 0.0) * 1.6);
+  vec3 col = vec3(0.075, 0.066, 0.058);
+  col += vec3(0.30, 0.28, 0.25) * pow(key, 3.0) + vec3(0.05, 0.045, 0.04) * fill;
+  col = mix(col, uA, clamp(pow(fres, 1.8) * 0.8 + max(vD, 0.0) * 0.9, 0.0, 1.0));
   float band = smoothstep(0.045, 0.0, abs(fract(vL.y * 1.5 - uTime * 0.45) - 0.5) - 0.012);
-  col += uA * band * uScan * 0.9;
+  col = mix(col, uA, band * uScan * 0.85);
   o = vec4(col * uAlpha, uAlpha);
 }`;
 
@@ -53,7 +53,7 @@ const FS_LINE = `#version 300 es
 precision highp float;
 uniform vec3 uA; uniform float uAlpha;
 out vec4 o;
-void main() { o = vec4(uA * uAlpha, 0.0); }`;
+void main() { o = vec4(uA * uAlpha, uAlpha); }`;
 
 const VS_PTS = `#version 300 es
 precision highp float;
@@ -79,7 +79,8 @@ out vec4 o;
 void main() {
   float d = length(gl_PointCoord - 0.5);
   float a = smoothstep(0.5, 0.0, d);
-  o = vec4(uA * a * a * vA * uAlpha, 0.0);
+  float k = a * a * vA * uAlpha;
+  o = vec4(uA * k, k);
 }`;
 
 const VS_HALO = `#version 300 es
@@ -96,23 +97,23 @@ void main() {
 const FS_HALO = `#version 300 es
 precision highp float;
 in vec2 vP;
-uniform vec3 uA, uB; uniform float uAlpha;
+uniform vec3 uA; uniform float uAlpha;
 out vec4 o;
 void main() {
   float d = length(vP);
-  float g = pow(max(1.0 - d, 0.0), 2.2);
-  vec3 col = mix(uB, uA, smoothstep(0.0, 0.7, d)) * g * 0.55;
-  o = vec4(col * uAlpha, 0.0);
+  float k = smoothstep(0.62, 0.6, d) * uAlpha;
+  o = vec4(uA * k, k);
 }`;
 
 const hex = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16) / 255);
+const INK = hex("#16130f");
 export const MOODS = {
-  idle: { a: hex("#6fe3ff"), b: hex("#ff4d2e"), spike: 0.1, speed: 1, scan: 0 },
-  scan: { a: hex("#6fe3ff"), b: hex("#c8f6ff"), spike: 0.2, speed: 3.2, scan: 1 },
-  HIGH_RISK: { a: hex("#ff3b4e"), b: hex("#ff8a3d"), spike: 0.46, speed: 2.2, scan: 0 },
-  SUSPICIOUS: { a: hex("#ffb020"), b: hex("#ff7a1a"), spike: 0.28, speed: 1.5, scan: 0 },
-  LOW_RISK: { a: hex("#2fe6a0"), b: hex("#6fe3ff"), spike: 0.04, speed: 0.7, scan: 0 },
-  UNVERIFIED: { a: hex("#a8a3ff"), b: hex("#6f7cff"), spike: 0.14, speed: 0.8, scan: 0 },
+  idle: { a: hex("#d93a1f"), b: INK, spike: 0.1, speed: 1, scan: 0 },
+  scan: { a: hex("#27456b"), b: INK, spike: 0.2, speed: 3.2, scan: 1 },
+  HIGH_RISK: { a: hex("#c2260f"), b: INK, spike: 0.46, speed: 2.2, scan: 0 },
+  SUSPICIOUS: { a: hex("#c98a12"), b: INK, spike: 0.28, speed: 1.5, scan: 0 },
+  LOW_RISK: { a: hex("#2f7d5b"), b: INK, spike: 0.04, speed: 0.7, scan: 0 },
+  UNVERIFIED: { a: hex("#6a6f8c"), b: INK, spike: 0.14, speed: 0.8, scan: 0 },
 };
 
 // ---------------------------------------------------------------- small maths
@@ -297,9 +298,9 @@ export function createScene(canvas, { still = false } = {}) {
     gl.useProgram(ptsP.p);
     gl.uniformMatrix4fv(ptsP.u.uVP, false, vp);
     gl.uniformMatrix4fv(ptsP.u.uM, false, chain(translate(0, (scroll * 0.0016) % 16, 0), rotY(time * 0.012)));
-    gl.uniform1f(ptsP.u.uTime, time); gl.uniform1f(ptsP.u.uSize, 26); gl.uniform1f(ptsP.u.uPx, dpr * (h / 900));
-    gl.uniform3f(ptsP.u.uA, 0.55 + cur.a[0] * 0.45, 0.6 + cur.a[1] * 0.4, 0.7 + cur.a[2] * 0.3);
-    gl.uniform1f(ptsP.u.uAlpha, 0.75);
+    gl.uniform1f(ptsP.u.uTime, time); gl.uniform1f(ptsP.u.uSize, 20); gl.uniform1f(ptsP.u.uPx, dpr * (h / 900));
+    gl.uniform3fv(ptsP.u.uA, INK);
+    gl.uniform1f(ptsP.u.uAlpha, 0.3);
     gl.bindVertexArray(stars.vao);
     gl.drawArrays(gl.POINTS, 0, N);
 
@@ -307,8 +308,8 @@ export function createScene(canvas, { still = false } = {}) {
       // halo
       gl.useProgram(haloP.p);
       gl.uniformMatrix4fv(haloP.u.uVP, false, vp);
-      gl.uniform3f(haloP.u.uC, cur.x, cur.y, 0); gl.uniform1f(haloP.u.uR, R); gl.uniform1f(haloP.u.uAspect, aspect); gl.uniform1f(haloP.u.uF, 1 / Math.tan(FOV / 2));
-      gl.uniform3fv(haloP.u.uA, cur.a); gl.uniform3fv(haloP.u.uB, cur.b); gl.uniform1f(haloP.u.uAlpha, cur.alpha * (0.8 + pulse));
+      gl.uniform3f(haloP.u.uC, cur.x + R * 0.55, cur.y + R * 0.6, -0.5); gl.uniform1f(haloP.u.uR, R); gl.uniform1f(haloP.u.uAspect, aspect); gl.uniform1f(haloP.u.uF, 1 / Math.tan(FOV / 2));
+      gl.uniform3fv(haloP.u.uA, cur.a); gl.uniform1f(haloP.u.uAlpha, cur.alpha);
       gl.bindVertexArray(halo.vao);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
@@ -318,7 +319,7 @@ export function createScene(canvas, { still = false } = {}) {
       gl.useProgram(orbP.p);
       gl.uniformMatrix4fv(orbP.u.uVP, false, vp);
       gl.uniformMatrix4fv(orbP.u.uM, false, mul(place, scale(R)));
-      gl.uniform3fv(orbP.u.uCam, eye); gl.uniform3fv(orbP.u.uA, cur.a); gl.uniform3fv(orbP.u.uB, cur.b);
+      gl.uniform3fv(orbP.u.uCam, eye); gl.uniform3fv(orbP.u.uA, cur.a);
       gl.uniform1f(orbP.u.uTime, time * (0.5 + cur.speed * 0.5)); gl.uniform1f(orbP.u.uSpike, cur.spike + pulse * 0.2);
       gl.uniform1f(orbP.u.uScan, cur.scan); gl.uniform1f(orbP.u.uAlpha, cur.alpha);
       gl.bindVertexArray(orb.vao);
@@ -328,8 +329,8 @@ export function createScene(canvas, { still = false } = {}) {
       gl.depthMask(false);
       gl.useProgram(lineP.p);
       gl.uniformMatrix4fv(lineP.u.uVP, false, vp);
-      gl.uniform3fv(lineP.u.uA, cur.a);
-      gl.uniform1f(lineP.u.uAlpha, 0.2 * cur.alpha);
+      gl.uniform3fv(lineP.u.uA, INK);
+      gl.uniform1f(lineP.u.uAlpha, 0.32 * cur.alpha);
       gl.uniformMatrix4fv(lineP.u.uM, false, chain(translate(cur.x, cur.y, 0), rotY(-spin * 0.13), rotX(spin * 0.07), scale(R * (1.42 + cur.spike * 0.5))));
       gl.bindVertexArray(wire.vao);
       gl.drawElements(gl.LINES, wire.count, gl.UNSIGNED_SHORT, 0);
@@ -338,7 +339,7 @@ export function createScene(canvas, { still = false } = {}) {
       gl.bindVertexArray(ring.vao);
       RINGS.forEach(([rad, tx, tz, sp], i) => {
         const m = chain(translate(cur.x, cur.y, 0), rotZ(tz + cur.px * 0.2), rotX(tx + cur.py * 0.2), scale(R * rad));
-        gl.uniform1f(lineP.u.uAlpha, (0.13 + cur.scan * 0.12) * cur.alpha);
+        gl.uniform1f(lineP.u.uAlpha, (0.26 + cur.scan * 0.2) * cur.alpha);
         gl.uniformMatrix4fv(lineP.u.uM, false, m);
         gl.drawArrays(gl.LINE_LOOP, 0, 128);
         for (let j = 0; j < 2; j++) {
@@ -350,7 +351,7 @@ export function createScene(canvas, { still = false } = {}) {
       });
       gl.useProgram(ptsP.p);
       gl.uniformMatrix4fv(ptsP.u.uM, false, translate(0, 0, 0));
-      gl.uniform1f(ptsP.u.uSize, 150 * Math.min(1.4, R)); gl.uniform3fv(ptsP.u.uA, cur.b); gl.uniform1f(ptsP.u.uAlpha, cur.alpha * 1.6);
+      gl.uniform1f(ptsP.u.uSize, 70 * Math.min(1.4, R)); gl.uniform3fv(ptsP.u.uA, cur.a); gl.uniform1f(ptsP.u.uAlpha, cur.alpha * 2.4);
       gl.bindVertexArray(sats.vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, sats.vbo);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, pts);

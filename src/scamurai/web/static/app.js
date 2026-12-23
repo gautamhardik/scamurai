@@ -447,10 +447,9 @@ function syncPlaceholder() {
 }
 
 // Pointer-driven light: the input card's glowing edge turns toward the cursor, cards get a
-// spotlight under it, and product cards tilt a little.
+// product and step cards tilt a little, and the main button leans toward it.
 function bindPointerFx() {
   const card = $("#form");
-  const light = $("#cursor-light");
   let target = 0;
   let cur = 0;
   let raf = 0;
@@ -474,8 +473,6 @@ function bindPointerFx() {
       spot.style.setProperty("--my", `${e.clientY - r.top}px`);
     }
     if (REDUCED || e.pointerType === "touch") return;
-    light.classList.add("on");
-    light.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
     const p = e.target.closest?.(".product, .tilt");
     if (p) {
       const r = p.getBoundingClientRect();
@@ -496,7 +493,6 @@ function bindPointerFx() {
     const m = e.target.closest?.(".cta-wrap");
     if (m && !m.contains(e.relatedTarget)) { m.style.removeProperty("--tx"); m.style.removeProperty("--ty"); }
   });
-  document.documentElement.addEventListener("pointerleave", () => light.classList.remove("on"));
 }
 
 // Scroll-driven motion: the progress bar, sections that rise into place, numbers that count up.
@@ -685,7 +681,7 @@ async function vanish() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
   ctx.textBaseline = "top";
-  ctx.fillStyle = "#fff";
+  ctx.fillStyle = "#000";
   const lines = wrapText(ctx, ta.value, w - padL - parseFloat(cs.paddingRight));
   const first = Math.floor(ta.scrollTop / lh);
   lines.slice(first, first + Math.ceil(ht / lh)).forEach((ln, i) => ctx.fillText(ln, padL, padT + i * lh + (lh - size) / 2));
@@ -695,7 +691,7 @@ async function vanish() {
   const gap = Math.max(1, Math.round(2 * dpr));
   for (let y = 0; y < canvas.height; y += gap) {
     for (let x = 0; x < canvas.width; x += gap) {
-      if (data[(y * canvas.width + x) * 4 + 3] > 110) pts.push({ x: x / dpr, y: y / dpr, r: 1.7, hue: 185 + (x / canvas.width) * 95 });
+      if (data[(y * canvas.width + x) * 4 + 3] > 110) pts.push({ x: x / dpr, y: y / dpr, r: 1.7 });
     }
   }
   ta.classList.add("vanishing");
@@ -714,9 +710,9 @@ async function vanish() {
           p.y += Math.random() * 2.4 - 1.2;
           p.r -= 0.05 + Math.random() * 0.06;
           if (p.r <= 0) continue;
-          ctx.fillStyle = `hsl(${p.hue} 90% 72%)`;
+          ctx.fillStyle = "#d93a1f";
         } else {
-          ctx.fillStyle = "#f4f4f6";
+          ctx.fillStyle = "#16130f";
         }
         alive++;
         ctx.fillRect(p.x, p.y, p.r, p.r);

@@ -5,26 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Scamurai — is this real?</title>
   <meta name="description" content="Paste a suspicious message, screenshot, link or number. Scamurai checks its claims on the live web and shows you the evidence.">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#07080d">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f4efe4">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <link rel="preload" href="/static/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/instrument-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css">
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
-  <!-- Background: a soft gradient that is always there, the 3D scene on top of it, then film grain. -->
-  <div class="bg" aria-hidden="true">
-    <div class="bg-glow g1"></div>
-    <div class="bg-glow g2"></div>
-    <div class="bg-grid"></div>
-  </div>
+  <!-- Background: ruled paper, the 3D scene on top of it, then paper grain. -->
+  <div class="bg" aria-hidden="true"></div>
   <canvas id="scene" aria-hidden="true"></canvas>
   <div class="grain" aria-hidden="true"></div>
-  <div class="cursor-light" id="cursor-light" aria-hidden="true"></div>
   <div class="scroll-bar" aria-hidden="true"><i id="scroll-bar"></i></div>
 
-  <!-- Opening: the mark is cut by a blade, then the curtain lifts. CSS only, so it can never get stuck. -->
+  <!-- Opening: a brush stroke crosses the mark, then the paper lifts. CSS only, so it can never get stuck. -->
   <div class="intro" aria-hidden="true">
     <div class="intro-mark">
       <svg viewBox="0 0 24 24"><path d="M12 2.8l7.6 3.1v5.6c0 4.8-3.2 8.9-7.6 10.7-4.4-1.8-7.6-5.9-7.6-10.7V5.9z"/><path class="tick" d="M8.3 12.2l2.6 2.6 5-5.2"/></svg>
@@ -40,7 +36,6 @@
       <a class="brand" href="/" aria-label="Scamurai home">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24">
-            <defs><linearGradient id="brand-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6fe3ff"/><stop offset="1" stop-color="#ff4d2e"/></linearGradient></defs>
             <path class="shield" d="M12 2.8l7.6 3.1v5.6c0 4.8-3.2 8.9-7.6 10.7-4.4-1.8-7.6-5.9-7.6-10.7V5.9z"/><path class="tick" d="M8.3 12.2l2.6 2.6 5-5.2"/>
           </svg>
         </span>
@@ -203,7 +198,7 @@
       </section>
 
       <section class="closing">
-        <div class="closing-orb" data-orb="0.55" aria-hidden="true"></div>
+        <div class="closing-orb" data-orb="1" aria-hidden="true"></div>
         <h2 class="fx"><span data-i18n="c1">Don't pay.</span> <span data-i18n="c2">Don't click.</span> <span class="hl" data-i18n="c3">Check first.</span></h2>
         <span class="cta-wrap fx"><button type="button" class="btn primary big" id="to-top"><span data-i18n="cBtn">Check a message now</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></button></span>
@@ -238,7 +233,7 @@
 
     <!-- ============================== Report -->
     <section id="view-report" class="view wrap" hidden></section>
-    <div class="report-orb" id="report-orb" data-orb="0.5" aria-hidden="true" hidden></div>
+    <div class="report-orb" id="report-orb" data-orb="1" aria-hidden="true" hidden></div>
   </main>
 
   <footer class="foot">
