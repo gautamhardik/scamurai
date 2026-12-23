@@ -86,3 +86,14 @@ def test_a_shared_token_cannot_erase_everyones_reports(env) -> None:
     with TestClient(web.create_app(), base_url=HOST) as c:
         res = c.delete("/api/investigations", headers={"X-Scamurai-Token": "a-long-enough-shared-token", "Origin": HOST})
         assert res.status_code == 403
+
+
+def test_hosting_ignore_rules_keep_the_apps_own_files() -> None:
+    import subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    files = [p.relative_to(root).as_posix() for p in (root / "src").rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+    res = subprocess.run(["git", "-c", f"core.excludesFile={root / '.vercelignore'}", "check-ignore", "--no-index", "--stdin"],
+                         input="\n".join(files).encode(), capture_output=True, cwd=root)
+    assert res.returncode == 1 and not res.stdout, res.stdout[:500]

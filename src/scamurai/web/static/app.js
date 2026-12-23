@@ -793,6 +793,7 @@ async function vanish() {
   if (REDUCED || !ta.value.trim() || !canvas.getContext) return;
   const w = ta.clientWidth;
   const ht = ta.clientHeight;
+  if (!w || !ht) return; // not on screen: nothing to dissolve
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(ht * dpr);

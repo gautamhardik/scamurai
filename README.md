@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/gautamhardik/scamurai/actions/workflows/ci.yml"><img src="https://github.com/gautamhardik/scamurai/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/python-3.12-16130f" alt="Python 3.12">
-  <img src="https://img.shields.io/badge/tests-758%20passing-2f7d5b" alt="758 tests passing">
+  <img src="https://img.shields.io/badge/tests-759%20passing-2f7d5b" alt="759 tests passing">
   <img src="https://img.shields.io/badge/SerpApi-6%20Google%20engines-d93a1f" alt="SerpApi: 6 Google engines">
   <img src="https://img.shields.io/badge/English%20%C2%B7%20%E0%A4%B9%E0%A4%BF%E0%A4%82%E0%A4%A6%E0%A5%80%20%C2%B7%20Hinglish-27456b" alt="English, Hindi, Hinglish">
   <img src="https://img.shields.io/badge/license-MIT-16130f" alt="License: MIT">
@@ -331,7 +331,7 @@ src/scamurai/
   web/                    FastAPI app + static UI (plain JS and WebGL, self-hosted fonts)
   demo/                   scenarios + recorded real SerpApi responses
 asgi.py                   entry point for hosting platforms that import the app
-tests/                    unit · integration · e2e (758 tests, run offline)
+tests/                    unit · integration · e2e (759 tests, run offline)
 eval/                     30 development messages, 60 blind messages, results (scripts/evaluate.py)
 ```
 
@@ -359,7 +359,7 @@ eval/                     30 development messages, 60 blind messages, results (s
 ## Testing
 
 ```bash
-uv run pytest -q          # 758 tests, no keys or network needed
+uv run pytest -q          # 759 tests, no keys or network needed
 ```
 
 - **Unit tests:** extraction and grounding, redaction, domain and lookalike analysis, message patterns in English, Hindi and Hinglish, risk-engine gates, and properties (adding risk never lowers the score, adding trust never raises it).
