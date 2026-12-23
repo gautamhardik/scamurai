@@ -10,7 +10,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from scamurai.config import PACKAGE_DIR, get_settings
+from scamurai.config import PACKAGE_DIR, get_settings, startup_problem
 from scamurai.logs import setup_logging
 
 
@@ -24,12 +24,14 @@ def _settings(mode: str | None = None):
 def cmd_serve(args: argparse.Namespace, *, mode: str | None = None) -> None:
     import uvicorn
 
+    if args.host:
+        os.environ["SCAMURAI_HOST"] = args.host  # the app builds its list of accepted Host names from this
     settings = _settings(mode)
     host = args.host or settings.scamurai_host
     port = args.port or settings.scamurai_port
-    if host not in ("127.0.0.1", "localhost", "::1") and not (settings.scamurai_access_token or _has_tokens(settings)):
-        sys.exit("Refusing to listen on a public interface without access control. Create a user with "
-                 "`scamurai token create NAME`, or set SCAMURAI_ACCESS_TOKEN.")
+    problem = startup_problem(settings, _has_tokens(settings))
+    if problem:
+        sys.exit(problem)
     setup_logging(settings.scamurai_log_level)
     print(f"\n  Scamurai ({settings.scamurai_mode} mode) → http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{port}\n")
     uvicorn.run("scamurai.web.app:create_app", factory=True, host=host, port=port, log_level="warning",

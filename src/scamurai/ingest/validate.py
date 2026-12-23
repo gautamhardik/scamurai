@@ -24,10 +24,8 @@ def validate_input(
     lang: str = "auto",
     example_id: str | None = None,
 ) -> InvestigationInput:
-    text = (text or "").strip() or None
-    url = (url or "").strip() or None
-    phone = (phone or "").strip() or None
-    image_url = (image_url or "").strip() or None
+    text, url, phone, image_url = (  # a lone surrogate would crash every later encode
+        (v or "").encode("utf-8", "replace").decode("utf-8").strip() or None for v in (text, url, phone, image_url))
 
     if not any([text, image, url, phone, image_url]):
         raise InputError("empty_input", "Paste a message, add a screenshot, a link or a phone number.", status=422)

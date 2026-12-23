@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.3.0
+
+**Interface**
+- Complete redesign. A 3D scene (plain WebGL, no library) sits behind the page and follows the check: calm at rest, fast while searching, red and jagged for *High risk*, green and smooth for *No major warning signs*.
+- Opening animation, animated headline, glowing input card, tilting cards, counting numbers, scroll progress bar, a light that follows the pointer.
+- New display font (Bricolage Grotesque, OFL 1.1), served from this server. The page still loads nothing from other sites.
+- Visitors who ask for reduced motion or data saving get a still page. Without WebGL the page works the same.
+
+**Verdicts** (second audit)
+- *No major warning signs* now needs a confirmation, no warning sign of any kind, nothing unconfirmed and nothing asked of the reader.
+- Links to bare IP addresses, links written as "dot in", look-alike letters, `\` and `//` tricks, broken-up phone numbers, QR codes, Telegram and WhatsApp IDs, and bank account + IFSC are now recognised. New warning signs: `ip_address_link`, `obfuscated_link`.
+- Text is normalised before matching: full-width and Devanagari digits, invisible characters, look-alike letters, `0TP`.
+- More wordings of OTP, PIN and code requests in English, Hindi and Hinglish. "na/ना" after a request means "please", not "don't".
+- Advice words ("helpline", "1930", "we never…") no longer switch off a threat or a money demand aimed at the reader.
+- New patterns: blackmail by exposure, and "pay first" loans, prizes and jobs. "No registration fee" cancels only that fee.
+- Text aimed at AI tools in a message makes Scamurai ignore the AI reader's scheme and organisation for that message.
+- Fewer false alarms: delivery and login OTPs, safety advice quoting fraudsters, wifi passwords, "pin location", screen sharing in meetings, news of an arrest, a flat deposit.
+- Official domains added: `amzn.in`, `fkrt.it`, `sbilife.co.in`, `hdfclife.com`, `icicilombard.com`, `.sbi`.
+
+**Privacy**
+- Removal of OTPs, PINs, CVVs, passwords, card, account, Aadhaar and PAN numbers now handles spaces, dots, dashes, Devanagari digits and many more phrasings.
+- The AI's reading of a message is saved only with its report, so a cancelled check leaves nothing. Shorter retention applies to readings too.
+- Deleted reports are overwritten in the database file.
+
+**Server**
+- **Changed:** a server reachable under a public name refuses to start without access tokens. A shared `SCAMURAI_ACCESS_TOKEN` must be at least 16 characters.
+- Wrong tokens sent in a header are rate limited. Slow uploads are cut off after 20 s.
+- The queue limit can't be passed by sending many requests at once. The daily AI limit can't be overshot.
+- **Changed:** images over 4096×4096 are refused; decoding uses far less memory.
+- `serve --host` accepts its own address. A malformed `Origin` gets 403, not 500.
+- A check that fails before any search gives the daily credit back.
+- Restore steps documented; the database is closed cleanly at shutdown.
+
 ## 0.2.0
 
 **Verdicts**

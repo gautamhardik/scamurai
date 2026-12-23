@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
 
@@ -95,6 +96,35 @@ class Settings(BaseSettings):
     @property
     def llm_configured(self) -> bool:
         return bool(self.openrouter_api_key and self.openrouter_api_key.get_secret_value().strip())
+
+
+MIN_SHARED_TOKEN_CHARS = 16
+
+
+def is_loopback(host: str) -> bool:
+    name = host.strip().lower().strip("[]")
+    if name == "localhost":
+        return True
+    try:
+        return ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
+def startup_problem(settings: Settings, has_tokens: bool) -> str | None:
+    """Why the web server must not start with these settings, if there is a reason."""
+    shared = settings.scamurai_access_token.get_secret_value().strip() if settings.scamurai_access_token else ""
+    if shared and len(shared) < MIN_SHARED_TOKEN_CHARS:
+        return (f"SCAMURAI_ACCESS_TOKEN is too short: use at least {MIN_SHARED_TOKEN_CHARS} characters, "
+                "or remove it and create one token per person with `scamurai token create NAME`.")
+    local_bind = is_loopback(settings.scamurai_host)
+    extra = [h.strip() for h in settings.scamurai_allowed_hosts.split(",") if h.strip()]
+    public = not local_bind or not all(is_loopback(h) for h in extra)
+    demo_here = settings.scamurai_mode == "replay" and local_bind
+    if public and not demo_here and not shared and not has_tokens:
+        return ("Refusing to start: this server is reachable by other people (public host or address) and has no "
+                "access control. Create a user with `scamurai token create NAME`, or set SCAMURAI_ACCESS_TOKEN.")
+    return None
 
 
 @lru_cache

@@ -1,9 +1,9 @@
 {
   "_comment": "Seed list of frequently impersonated organisations and their official registrable domains. Used as a zero-credit fast path; anything not listed is resolved live via Google (knowledge graph / top organic result). Brand tokens drive lookalike-domain detection.",
   "orgs": [
-    {"key": "sbi", "name": "State Bank of India", "aliases": ["sbi", "state bank of india", "state bank", "onlinesbi", "yono"], "category": "bank", "domains": ["sbi.co.in", "onlinesbi.sbi", "sbicard.com", "sbi.bank.in"], "tokens": ["sbi", "onlinesbi", "yonosbi", "yono"]},
-    {"key": "hdfcbank", "name": "HDFC Bank", "aliases": ["hdfc bank", "hdfc"], "category": "bank", "domains": ["hdfcbank.com", "hdfc.bank.in"], "tokens": ["hdfc", "hdfcbank"]},
-    {"key": "icicibank", "name": "ICICI Bank", "aliases": ["icici bank", "icici"], "category": "bank", "domains": ["icicibank.com", "icici.bank.in"], "tokens": ["icici", "icicibank"]},
+    {"key": "sbi", "name": "State Bank of India", "aliases": ["sbi", "state bank of india", "state bank", "onlinesbi", "yono"], "category": "bank", "domains": ["sbi.co.in", "onlinesbi.sbi", "sbicard.com", "sbi.bank.in", "sbilife.co.in"], "tokens": ["sbi", "onlinesbi", "yonosbi", "yono"]},
+    {"key": "hdfcbank", "name": "HDFC Bank", "aliases": ["hdfc bank", "hdfc"], "category": "bank", "domains": ["hdfcbank.com", "hdfc.bank.in", "hdfclife.com"], "tokens": ["hdfc", "hdfcbank"]},
+    {"key": "icicibank", "name": "ICICI Bank", "aliases": ["icici bank", "icici"], "category": "bank", "domains": ["icicibank.com", "icici.bank.in", "icicilombard.com"], "tokens": ["icici", "icicibank"]},
     {"key": "axisbank", "name": "Axis Bank", "aliases": ["axis bank"], "category": "bank", "domains": ["axisbank.com", "axis.bank.in"], "tokens": ["axisbank"]},
     {"key": "kotak", "name": "Kotak Mahindra Bank", "aliases": ["kotak mahindra bank", "kotak bank", "kotak"], "category": "bank", "domains": ["kotak.com", "kotak.bank.in"], "tokens": ["kotak"]},
     {"key": "pnb", "name": "Punjab National Bank", "aliases": ["punjab national bank", "pnb"], "category": "bank", "domains": ["pnbindia.in", "pnb.bank.in"], "tokens": ["pnb", "pnbindia"]},
@@ -11,8 +11,8 @@
     {"key": "paytm", "name": "Paytm", "aliases": ["paytm"], "category": "fintech", "domains": ["paytm.com"], "tokens": ["paytm"]},
     {"key": "phonepe", "name": "PhonePe", "aliases": ["phonepe", "phone pe"], "category": "fintech", "domains": ["phonepe.com"], "tokens": ["phonepe"]},
     {"key": "npci", "name": "NPCI", "aliases": ["npci", "national payments corporation of india", "bhim"], "category": "fintech", "domains": ["npci.org.in", "bhimupi.org.in"], "tokens": ["npci", "bhimupi"]},
-    {"key": "amazon", "name": "Amazon", "aliases": ["amazon", "amazon india", "amazon.in"], "category": "ecommerce", "domains": ["amazon.in", "amazon.com"], "tokens": ["amazon", "amazn"]},
-    {"key": "flipkart", "name": "Flipkart", "aliases": ["flipkart"], "category": "ecommerce", "domains": ["flipkart.com"], "tokens": ["flipkart"]},
+    {"key": "amazon", "name": "Amazon", "aliases": ["amazon", "amazon india", "amazon.in"], "category": "ecommerce", "domains": ["amazon.in", "amazon.com", "amzn.in"], "tokens": ["amazon", "amazn"]},
+    {"key": "flipkart", "name": "Flipkart", "aliases": ["flipkart"], "category": "ecommerce", "domains": ["flipkart.com", "fkrt.it"], "tokens": ["flipkart"]},
     {"key": "myntra", "name": "Myntra", "aliases": ["myntra"], "category": "ecommerce", "domains": ["myntra.com"], "tokens": ["myntra"]},
     {"key": "meesho", "name": "Meesho", "aliases": ["meesho"], "category": "ecommerce", "domains": ["meesho.com"], "tokens": ["meesho"]},
     {"key": "ajio", "name": "AJIO", "aliases": ["ajio"], "category": "ecommerce", "domains": ["ajio.com"], "tokens": ["ajio"]},

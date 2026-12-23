@@ -5,6 +5,7 @@ No network access: tldextract runs from its bundled public-suffix snapshot.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import unicodedata
@@ -16,6 +17,8 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 import tldextract
 from rapidfuzz import fuzz
 from rapidfuzz.distance import Levenshtein
+
+from scamurai.knowledge.normalize import CONFUSABLES as _CONFUSABLES
 
 _DATA = Path(__file__).resolve().parent / "data"
 _EXTRACT = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
@@ -51,12 +54,6 @@ FREE_MAIL = {
     "zoho.com", "icloud.com", "mail.com", "gmx.com", "tutanota.com",
 }
 _HOMOGLYPHS = str.maketrans({"0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b", "@": "a"})
-# Cyrillic/Greek letters that render like Latin ones (IDN homograph attacks).
-_CONFUSABLES = str.maketrans({
-    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j",
-    "ѕ": "s", "ԁ": "d", "ɡ": "g", "ո": "n", "ο": "o", "α": "a", "ν": "v", "κ": "k", "τ": "t",
-})
-
 
 # --------------------------------------------------------------------------- parsing
 def refang(text: str) -> str:
@@ -66,9 +63,27 @@ def refang(text: str) -> str:
     return text
 
 
+def _address(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        if re.fullmatch(r"0x[0-9a-f]{1,8}|\d{8,10}", host):  # 0x7f000001, 3105124612
+            return ipaddress.ip_address(int(host, 0))
+        return ipaddress.ip_address(host)
+    except ValueError:
+        return None
+
+
+def is_ip(host: str) -> bool:
+    return _address(host) is not None
+
+
+def is_public_ip(host: str) -> bool:
+    address = _address(host)
+    return bool(address and address.is_global)
+
+
 def host_of(value: str) -> str | None:
     """Host from a URL or bare domain, lower-cased, without `www.`; IDNA labels kept as `xn--`."""
-    value = refang(value.strip()).strip("<>()[]{}\"'.,;")
+    value = refang(value.strip()).strip("<>()[]{}\"'.,;").replace("\\", "/")
     if not value:
         return None
     if "://" not in value:
@@ -77,7 +92,7 @@ def host_of(value: str) -> str | None:
         host = urlsplit(value).hostname
     except ValueError:
         return None
-    if not host or "." not in host:
+    if not host or ("." not in host and not is_ip(host)):
         return None
     try:
         host = host.encode("idna").decode("ascii")
@@ -92,6 +107,8 @@ _EXTRA_SUFFIXES = ("bank.in", "fin.in")
 
 
 def registrable(host: str) -> str | None:
+    if is_ip(host):
+        return host
     for sfx in _EXTRA_SUFFIXES:
         if host.endswith("." + sfx):
             labels = host[: -len(sfx) - 1].split(".")
@@ -135,7 +152,7 @@ def confirms_owner(host: str) -> bool:
 
 def redirect_target(raw: str) -> str | None:
     """Host a link forwards to ("google.com/url?q=https://evil.top"), when it's a different site."""
-    text = refang(raw.strip())
+    text = refang(raw.strip()).replace("\\", "/")
     parts = urlsplit(text if "://" in text else "http://" + text)
     own = registrable(host_of(text) or "")
     candidates = [v for _, v in parse_qsl(parts.query)]
@@ -146,6 +163,9 @@ def redirect_target(raw: str) -> str | None:
     if nested:
         candidates.append(nested.group(0))
     for value in candidates:
+        value = unquote(value).replace("\\", "/")
+        if value.startswith("//"):  # protocol-relative: "?next=//evil.example"
+            value = "http:" + value
         if not re.match(r"^(https?://|[a-z0-9-]+(\.[a-z0-9-]+)+(/|$))", value, re.IGNORECASE):
             continue
         host = host_of(value)
@@ -286,7 +306,7 @@ def is_generic_org_name(name: str) -> bool:
 
 def org_for_domain(reg_domain: str) -> Org | None:
     for org in orgs():
-        if reg_domain in org.domains:
+        if reg_domain in org.domains or (org.key == "sbi" and reg_domain.endswith(".sbi")):  # .sbi is SBI's own TLD
             return org
     if reg_domain.endswith(".bank.in"):  # RBI-reserved: <bank>.bank.in belongs to that bank
         label = reg_domain[: -len(".bank.in")]

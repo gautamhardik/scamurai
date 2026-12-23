@@ -171,14 +171,14 @@ def test_sign_in_sets_a_safe_cookie(env):
 
 
 def test_token_in_the_address_is_not_accepted(env):
-    env.setenv("SCAMURAI_ACCESS_TOKEN", "correct-horse")
+    env.setenv("SCAMURAI_ACCESS_TOKEN", "correct-horse-battery")
     with TestClient(app(), base_url=BASE) as c:
-        assert "set-cookie" not in c.get("/?token=correct-horse").headers
-        assert c.get("/api/health", headers={"X-Scamurai-Token": "correct-horse"}).status_code == 200
+        assert "set-cookie" not in c.get("/?token=correct-horse-battery").headers
+        assert c.get("/api/health", headers={"X-Scamurai-Token": "correct-horse-battery"}).status_code == 200
 
 
 def test_odd_tokens_are_refused_not_crashed_on(env):
-    env.setenv("SCAMURAI_ACCESS_TOKEN", "correct-horse")
+    env.setenv("SCAMURAI_ACCESS_TOKEN", "correct-horse-battery")
     with TestClient(app(), base_url=BASE, raise_server_exceptions=False) as c:
         r = c.get("/api/health", headers={"X-Scamurai-Token": b"\xe9"})
         assert r.status_code == 401 and "content-security-policy" in r.headers
@@ -248,7 +248,7 @@ def test_backup_is_a_usable_copy(env, tmp_path):
 
 # ------------------------------------------------------------------ operations
 def test_health_probe_needs_no_token_or_known_host(env):
-    env.setenv("SCAMURAI_ACCESS_TOKEN", "correct-horse")
+    env.setenv("SCAMURAI_ACCESS_TOKEN", "correct-horse-battery")
     with TestClient(app(), base_url="http://10.1.2.3") as c:
         assert c.get("/healthz").json() == {"status": "ok"}
         assert c.get("/metrics").status_code == 400
@@ -265,6 +265,7 @@ def test_metrics_count_checks_without_content(env):
 
 def test_full_queue_is_refused(env):
     env.setenv("SCAMURAI_MAX_QUEUED_INVESTIGATIONS", "0")
+    env.setenv("SCAMURAI_MAX_CONCURRENT_INVESTIGATIONS", "0")
     with TestClient(app(), base_url=BASE) as c:
         r = c.post("/api/investigations", data=TEXT)
         assert r.status_code == 503 and r.json()["error"]["retryable"]

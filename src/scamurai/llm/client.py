@@ -81,16 +81,14 @@ class LLMClient:
             return LLMResult(rec.get("data"), model=rec.get("model"), cached=True)
 
         keep = self.settings.scamurai_store_reports  # a reading contains the message's names, numbers and addresses
-        cached = self.store.llm_get(cache_key) if keep else None
+        max_age = self.settings.scamurai_report_retention_days * 86400
+        cached = self.store.llm_get(cache_key, max_age_s=max_age) if keep else None
         if cached is not None:
             return LLMResult(cached.get("data"), model=cached.get("model"), cached=True)
 
         if not self.configured:
             return LLMResult(None, error="llm_not_configured")
         limit = self.settings.scamurai_llm_daily_limit
-        if limit and self.store.usage_get()["llm_calls"] >= limit:
-            METRICS.inc("scamurai_ai_reads_total", result="daily_limit")
-            return LLMResult(None, error="llm_daily_limit")
 
         content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
         if image_jpeg is not None:
@@ -124,14 +122,28 @@ class LLMClient:
                 if remaining < 10:
                     error = "llm_timeout"
                     break
+                # Counted before sending, so parallel checks can't overshoot; given back if nothing was served.
+                day = self.store.usage_day()
+                if not self.store.usage_reserve_llm(limit, day=day):
+                    if attempt == 0:
+                        METRICS.inc("scamurai_ai_reads_total", result="daily_limit")
+                        return LLMResult(None, error="llm_daily_limit")
+                    break
                 try:
                     r = await client.post(OPENROUTER_URL, json=body, headers=headers, timeout=remaining)
-                except httpx.TimeoutException:
+                except httpx.ConnectTimeout:
+                    self.store.usage_incr(llm=-1, day=day)
+                    error = "llm_timeout"
+                    break
+                except httpx.TimeoutException:  # sent, so it stays counted
                     error = "llm_timeout"
                     break
                 except httpx.HTTPError as exc:
+                    self.store.usage_incr(llm=-1, day=day)
                     error = f"llm_network:{type(exc).__name__}"
                     break
+                if r.status_code != 200:
+                    self.store.usage_incr(llm=-1, day=day)
                 if r.status_code == 429 and "per-day" in r.text:  # the account's own allowance: retrying can't help
                     error = "llm_daily_limit"
                     break
@@ -147,13 +159,13 @@ class LLMClient:
                 except ValueError:
                     payload = None
                 if not isinstance(payload, dict):  # e.g. an HTML error page from an upstream proxy
+                    self.store.usage_incr(llm=-1, day=day)
                     error = "llm_bad_response"
                     break
                 choice = (payload.get("choices") or [{}])[0]
                 choice = choice if isinstance(choice, dict) else {}
                 message = choice.get("message") or {}
                 data = parse_json_lenient(message.get("content"))
-                self.store.usage_incr(llm=1)
                 if data is None:
                     error = "llm_bad_json" if message.get("content") else f"llm_empty:{choice.get('finish_reason')}"
                     log_event(log, "llm_unusable", model=payload.get("model"), error=error, attempt=attempt + 1)
@@ -164,7 +176,7 @@ class LLMClient:
                 model = payload.get("model")
                 latency = int((time.perf_counter() - started) * 1000)
                 if keep:
-                    self.store.llm_put(cache_key, model, prompt_version, {"data": data, "model": model})
+                    self.store.llm_stage(cache_key, model, prompt_version, {"data": data, "model": model})
                 METRICS.inc("scamurai_ai_reads_total", result="ok")
                 log_event(log, "llm_call", model=model, latency_ms=latency, attempt=attempt + 1)
                 return LLMResult(data, model=model, latency_ms=latency)

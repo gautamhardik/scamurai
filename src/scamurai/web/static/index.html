@@ -6,18 +6,31 @@
   <title>Scamurai — is this real?</title>
   <meta name="description" content="Paste a suspicious message, screenshot, link or number. Scamurai checks its claims on the live web and shows you the evidence.">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#050507">
+  <meta name="theme-color" content="#07080d">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/bricolage-grotesque-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/app.css">
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
-  <!-- Background layers: aurora, two slow spotlights and a fading grid. -->
+  <!-- Background: a soft gradient that is always there, the 3D scene on top of it, then film grain. -->
   <div class="bg" aria-hidden="true">
-    <div class="aurora"></div>
-    <div class="spot spot-l"></div>
-    <div class="spot spot-r"></div>
+    <div class="bg-glow g1"></div>
+    <div class="bg-glow g2"></div>
     <div class="bg-grid"></div>
+  </div>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div class="grain" aria-hidden="true"></div>
+  <div class="cursor-light" id="cursor-light" aria-hidden="true"></div>
+  <div class="scroll-bar" aria-hidden="true"><i id="scroll-bar"></i></div>
+
+  <!-- Opening: the mark is cut by a blade, then the curtain lifts. CSS only, so it can never get stuck. -->
+  <div class="intro" aria-hidden="true">
+    <div class="intro-mark">
+      <svg viewBox="0 0 24 24"><path d="M12 2.8l7.6 3.1v5.6c0 4.8-3.2 8.9-7.6 10.7-4.4-1.8-7.6-5.9-7.6-10.7V5.9z"/><path class="tick" d="M8.3 12.2l2.6 2.6 5-5.2"/></svg>
+      <span>Scamurai</span>
+    </div>
+    <i class="intro-slash"></i>
   </div>
 
   <div class="mode-banner" id="mode-banner" hidden></div>
@@ -27,7 +40,7 @@
       <a class="brand" href="/" aria-label="Scamurai home">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24">
-            <defs><linearGradient id="brand-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".5" stop-color="#8b8cff"/><stop offset="1" stop-color="#c084fc"/></linearGradient></defs>
+            <defs><linearGradient id="brand-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6fe3ff"/><stop offset="1" stop-color="#ff4d2e"/></linearGradient></defs>
             <path class="shield" d="M12 2.8l7.6 3.1v5.6c0 4.8-3.2 8.9-7.6 10.7-4.4-1.8-7.6-5.9-7.6-10.7V5.9z"/><path class="tick" d="M8.3 12.2l2.6 2.6 5-5.2"/>
           </svg>
         </span>
@@ -49,6 +62,16 @@
     <!-- ============================== Home -->
     <section id="view-home" class="view">
       <div class="hero-wrap">
+        <div class="hero-orb" aria-hidden="true">
+          <div class="orb-anchor" data-orb="1"></div>
+          <span class="orb-tag ot1"><i></i>Google Search</span>
+          <span class="orb-tag ot2"><i></i>News</span>
+          <span class="orb-tag ot3"><i></i>Lens</span>
+          <span class="orb-tag ot4"><i></i>Shopping</span>
+          <span class="orb-tag ot5"><i></i>Jobs</span>
+          <span class="orb-tag ot6"><i></i>Maps</span>
+        </div>
+        <div class="hero-copy">
         <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span><span data-i18n="eyebrow">Live evidence from 6 Google engines via SerpApi</span></p>
         <h1 class="hero">
           <span class="sr-only" data-i18n="heroSr">Is this message real? Ask Scamurai.</span>
@@ -110,6 +133,7 @@
           <span><span data-i18n="privacy">Hide OTPs, passwords and card numbers before you upload a screenshot: the whole picture is sent to an AI service, and for shopping deals to SerpApi too. The names, numbers and links in your message are searched on Google.</span>
           <a href="/privacy" data-i18n="privacyLink">What happens to your message</a></span>
         </p>
+        </div>
       </div>
 
       <div class="examples">
@@ -117,8 +141,20 @@
         <div class="marquee" id="examples"></div>
       </div>
 
+      <ul class="stats" aria-label="Scamurai in numbers">
+        <li class="fx"><b data-count="6">6</b><span data-i18n="s1">Google search engines</span></li>
+        <li class="fx"><b data-count="39">39</b><span data-i18n="s2">warning signs it looks for</span></li>
+        <li class="fx"><b data-count="94">94</b><span data-i18n="s3">banks, companies and offices it knows</span></li>
+        <li class="fx"><b data-count="3">3</b><span data-i18n="s4">languages: English, हिंदी, Hinglish</span></li>
+      </ul>
+
+      <div class="how-head fx">
+        <p class="kicker" data-i18n="howKicker">How it works</p>
+        <h2 data-i18n="howTitle">Four steps between you and a scam</h2>
+      </div>
+
       <section class="bento" aria-label="How Scamurai works">
-        <article class="tile t-read spot-card">
+        <article class="tile t-read spot-card tilt fx">
           <div class="tile-visual demo-read" aria-hidden="true">
             <div class="bubble">Dear customer, your <mark class="m1">electricity</mark> will be disconnected tonight. Call <mark class="m2">98765 01234</mark> or pay ₹13 at <mark class="m3">bijli-bill-pay.top</mark></div>
             <div class="pulled">
@@ -131,23 +167,17 @@
           <p data-i18n="t01p">Who it says it's from, the number, the link, the price, the job. From text or a screenshot, in English, हिंदी or Hinglish.</p>
         </article>
 
-        <article class="tile t-check spot-card">
-          <div class="tile-visual orbit" aria-hidden="true">
-            <div class="orbit-core"><svg viewBox="0 0 24 24"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z"/><path d="M20 20l-4-4"/></svg></div>
-            <div class="orbit-ring">
-              <span class="orbit-item e-search"><span><svg viewBox="0 0 24 24"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14z"/><path d="M20 20l-4-4"/></svg></span></span>
-              <span class="orbit-item e-news"><span><svg viewBox="0 0 24 24"><path d="M5 5h11v14H6a1 1 0 0 1-1-1V5z"/><path d="M16 9h3v9a1 1 0 0 1-1 1h-2"/><path d="M8 9h5"/><path d="M8 12h5"/></svg></span></span>
-              <span class="orbit-item e-lens"><span><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M12 10a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7z"/></svg></span></span>
-              <span class="orbit-item e-shopping"><span><svg viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8L3 12z"/><path d="M7.5 7.5v.2"/></svg></span></span>
-              <span class="orbit-item e-jobs"><span><svg viewBox="0 0 24 24"><path d="M4 8h16v11H4z"/><path d="M9 8V5h6v3"/></svg></span></span>
-              <span class="orbit-item e-maps"><span><svg viewBox="0 0 24 24"><path d="M12 21s-6-6.2-6-11a6 6 0 0 1 12 0c0 4.8-6 11-6 11z"/><path d="M12 8a2 2 0 1 0 0 4a2 2 0 1 0 0-4z"/></svg></span></span>
-            </div>
+        <article class="tile t-check spot-card tilt fx">
+          <div class="tile-visual radar" aria-hidden="true">
+            <i class="sweep"></i>
+            <span class="blip b1">Search</span><span class="blip b2">News</span><span class="blip b3">Lens</span>
+            <span class="blip b4">Shopping</span><span class="blip b5">Jobs</span><span class="blip b6">Maps</span>
           </div>
           <h2><span class="num">02</span><span data-i18n="t02h">Checks them live</span></h2>
           <p data-i18n="t02p">Google Search, News, Lens, Shopping, Jobs and Maps, through SerpApi.</p>
         </article>
 
-        <article class="tile t-evidence spot-card">
+        <article class="tile t-evidence spot-card tilt fx">
           <div class="tile-visual mini-report" aria-hidden="true">
             <div class="mini-gauge"><span>82</span></div>
             <div class="mini-lines">
@@ -160,16 +190,23 @@
           <p data-i18n="t03p">Every warning links to its source: newspapers, official pages, complaint sites, listings.</p>
         </article>
 
-        <article class="tile t-rules spot-card">
+        <article class="tile t-rules spot-card tilt fx">
           <div class="tile-visual terminal" aria-hidden="true">
             <div class="term-bar"><i></i><i></i><i></i><span>scamurai · risk engine</span></div>
             <pre class="term-body"><span class="tl tl1"><b>trust</b>  = 1 − Π(1 − w·c)  <i>same item only</i></span>
 <span class="tl tl2"><b>risk</b>   = w · c · (1 − 0.75 · trust)</span>
 <span class="tl tl3"><b>points</b> = 100 · (1 − Π(1 − risk))</span></pre>
           </div>
-          <h2 data-i18n="t04h">Rules, not an AI's guess</h2>
+          <h2><span class="num">04</span><span data-i18n="t04h">Rules, not an AI's guess</span></h2>
           <p data-i18n="t04p">The AI only reads the message. The verdict is transparent maths over web evidence, and you can see every weight.</p>
         </article>
+      </section>
+
+      <section class="closing">
+        <div class="closing-orb" data-orb="0.55" aria-hidden="true"></div>
+        <h2 class="fx"><span data-i18n="c1">Don't pay.</span> <span data-i18n="c2">Don't click.</span> <span class="hl" data-i18n="c3">Check first.</span></h2>
+        <span class="cta-wrap fx"><button type="button" class="btn primary big" id="to-top"><span data-i18n="cBtn">Check a message now</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></button></span>
       </section>
     </section>
 
@@ -201,6 +238,7 @@
 
     <!-- ============================== Report -->
     <section id="view-report" class="view wrap" hidden></section>
+    <div class="report-orb" id="report-orb" data-orb="0.5" aria-hidden="true" hidden></div>
   </main>
 
   <footer class="foot">

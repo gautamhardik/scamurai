@@ -1,6 +1,6 @@
 [project]
 name = "scamurai"
-version = "0.2.0"
+version = "0.3.0"
 description = "Scamurai investigates suspicious messages, links, numbers and deals against live web evidence (SerpApi) and explains the risk with sources."
 readme = "README.md"
 license = "MIT"

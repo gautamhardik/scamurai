@@ -134,9 +134,9 @@ points = round(100 · (1 − Π (1 − wᵢ · cᵢ · (1 − 0.75 · trustᵢ))
 
 Confirmation counts **per item**. Quoting a bank's real helpline says nothing about the link, the second number or the OTP request next to it, so it can't lower their weight.
 
-Each signal has a fixed weight **w** and a confidence **c**. The confidence comes from its evidence, for example 0.60 / 0.80 / 0.95 for 1 / 2 / 3+ independent sites. There are 37 signals in four groups:
+Each signal has a fixed weight **w** and a confidence **c**. The confidence comes from its evidence, for example 0.60 / 0.80 / 0.95 for 1 / 2 / 3+ independent sites. There are 39 signals in four groups:
 
-- **Identity:** lookalike domain, official-domain mismatch, free-mail sender, punycode, helpline that is a personal mobile number, an authority collecting money to a personal UPI ID, a form or page anyone can create (Google Forms, Sites…) used in an organisation's name.
+- **Identity:** lookalike domain, official-domain mismatch, free-mail sender, punycode, helpline that is a personal mobile number, an authority collecting money to a personal UPI ID, a form or page anyone can create (Google Forms, Sites…) used in an organisation's name, a link to a bare IP address, a link written to dodge filters ("dot in", look-alike letters).
 - **Web evidence:** reported number, UPI ID or domain, reported scam pattern, price anomaly, reused photo, missing job listing, address mismatch, and others.
 - **Message patterns:** OTP or remote-access requests, app installs (APK files), requests for ID or bank details, "don't tell anyone", upfront fees, money demanded under threat of arrest ("digital arrest"), paid "tasks", threats, payment requests, hidden instructions aimed at AI tools, risky TLDs, and others.
 - **Trust:** number on an official site, links to the official domain, matching job listing, Maps match, plausible price.
@@ -147,7 +147,7 @@ Each signal has a fixed weight **w** and a confidence **c**. The confidence come
 - **G2:** If only message patterns fired, the score is capped at 55.
 - **G3:** If an official source confirms an entity that also has risk evidence (scammers spoof real helplines), the verdict is *Be careful – mixed evidence*.
 - **G4:** *No major warning signs* needs positive confirmation: an official page that shows the number, or links on the official domain. A real job listing isn't enough: it says nothing about who sent the message.
-- **G5:** It also needs **every** number, link, email and payment ID in the message to be confirmed, and no warning sign about identity, secrecy or personal details. Otherwise the verdict is *Couldn't verify*. A request for an OTP, a fee or an app install is never below *Be careful*.
+- **G5:** It also needs **every** number, link, email and payment ID in the message to be confirmed, **no warning sign of any kind**, and nothing asked of the reader (pay, share a code, scan, install, click to update). Otherwise the verdict is *Couldn't verify*. A request for an OTP, a fee or an app install is never below *Be careful*.
 - **Coverage:** If too few checks finished, or nothing could be checked, the verdict is *Couldn't verify* rather than "safe".
 
 | Level | When |

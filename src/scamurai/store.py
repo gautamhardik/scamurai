@@ -6,6 +6,7 @@ from the event loop.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import secrets
@@ -13,6 +14,8 @@ import sqlite3
 import threading
 import time
 import zlib
+from contextlib import suppress
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -84,6 +87,16 @@ CREATE TABLE IF NOT EXISTS usage (
 """
 
 LLM_CACHE_TTL_S = 7 * 24 * 3600
+MAX_STAGED_READINGS = 64
+
+# Billed searches of the check running in this context, as a one-item list shared with its child tasks.
+SEARCH_SPEND: ContextVar[list[int] | None] = ContextVar("search_spend", default=None)
+
+
+def _count_spend(n: int) -> None:
+    spend = SEARCH_SPEND.get()
+    if spend is not None:
+        spend[0] += n
 
 
 def _pack(obj: Any) -> bytes:
@@ -99,9 +112,19 @@ class Store:
         path = Path(path)
         if str(path) != ":memory:":
             path.parent.mkdir(parents=True, exist_ok=True)
+        self._path = path
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+        # AI readings waiting for their report to be saved: memory only, so a check that stops leaves nothing.
+        self._staged: dict[str, tuple[str | None, str, str, int]] = {}
+        self.open()
+
+    def open(self) -> None:
+        """Connect, or connect again after `close`."""
+        path = self._path
         with self._lock:
+            self._conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
+            self.closed = False
+            self._conn.execute("PRAGMA secure_delete=ON")  # deleted content is overwritten, not just unlinked
             if str(path) != ":memory:":
                 self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA synchronous=NORMAL")
@@ -144,22 +167,37 @@ class Store:
             return cur.rowcount
 
     # ---------------------------------------------------------------- llm cache
-    def llm_get(self, key: str) -> dict | None:
+    def llm_get(self, key: str, *, max_age_s: float = LLM_CACHE_TTL_S) -> dict | None:
         with self._lock:
             row = self._conn.execute(
                 "SELECT body, created_at FROM llm_cache WHERE key = ?", (key,)
             ).fetchone()
-        if row is None or row[1] + LLM_CACHE_TTL_S < time.time():
+        if row is None or row[1] + min(max_age_s, LLM_CACHE_TTL_S) < time.time():
             return None
         return json.loads(row[0])
 
     def llm_put(self, key: str, model: str | None, prompt_version: str, body: dict) -> None:
         with self._lock:
-            self._conn.execute(
-                "INSERT OR REPLACE INTO llm_cache (key, model, prompt_version, body, created_at)"
-                " VALUES (?, ?, ?, ?, ?)",
-                (key, model, prompt_version, json.dumps(body, ensure_ascii=False), int(time.time())),
-            )
+            self._llm_insert(key, (model, prompt_version, json.dumps(body, ensure_ascii=False), int(time.time())))
+
+    def llm_stage(self, key: str, model: str | None, prompt_version: str, body: dict) -> None:
+        """Hold a reading until `save_investigation` names it. Dropped when the calling task ends."""
+        with self._lock:
+            self._staged[key] = (model, prompt_version, json.dumps(body, ensure_ascii=False), int(time.time()))
+            while len(self._staged) > MAX_STAGED_READINGS:
+                del self._staged[next(iter(self._staged))]
+        try:
+            task = asyncio.current_task()
+        except RuntimeError:  # no event loop
+            task = None
+        if task is not None:
+            task.add_done_callback(lambda _: self._staged.pop(key, None))
+
+    def _llm_insert(self, key: str, row: tuple[str | None, str, str, int]) -> None:
+        self._conn.execute(
+            "INSERT OR REPLACE INTO llm_cache (key, model, prompt_version, body, created_at) VALUES (?, ?, ?, ?, ?)",
+            (key, *row),
+        )
 
     # ---------------------------------------------------------------- investigations
     def save_investigation(self, row: dict[str, Any], report: dict | None, *, owner: str = "local",
@@ -186,6 +224,9 @@ class Store:
                     llm_key,
                 ),
             )
+            staged = self._staged.pop(llm_key, None) if llm_key else None
+            if llm_key and staged is not None:
+                self._llm_insert(llm_key, staged)
 
     def get_report(self, investigation_id: str, *, owner: str = "local", retention_days: int = 7) -> dict | None:
         with self._lock:
@@ -199,6 +240,12 @@ class Store:
 
     def delete_report(self, investigation_id: str, *, owner: str = "local") -> bool:
         """Erase a report together with the AI reading and any feedback behind it."""
+        deleted = self._delete(investigation_id, owner)
+        if deleted:
+            self._truncate_wal()
+        return deleted
+
+    def _delete(self, investigation_id: str, owner: str) -> bool:
         with self._lock:
             row = self._conn.execute(
                 "SELECT llm_key FROM investigations WHERE id = ? AND owner = ?", (investigation_id, owner)
@@ -214,7 +261,15 @@ class Store:
     def delete_all(self, *, owner: str = "local") -> int:
         with self._lock:
             ids = [r[0] for r in self._conn.execute("SELECT id FROM investigations WHERE owner = ?", (owner,))]
-        return sum(self.delete_report(i, owner=owner) for i in ids)
+        deleted = sum(self._delete(i, owner) for i in ids)
+        if deleted:
+            self._truncate_wal()
+        return deleted
+
+    def _truncate_wal(self) -> None:
+        """Move the write-ahead log into the database and empty it, so deleted content doesn't linger there."""
+        with self._lock, suppress(sqlite3.Error):
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
 
     def save_feedback(self, investigation_id: str, vote: str, *, owner: str = "local") -> bool:
         """A vote on the verdict, with the verdict but none of the message."""
@@ -281,6 +336,13 @@ class Store:
                 (day, owner, limit, limit),
             ).rowcount > 0
 
+    def user_release(self, owner: str, day: str) -> None:
+        """Give back a check that failed before it cost anything."""
+        with self._lock:
+            self._conn.execute(
+                "UPDATE user_usage SET checks = checks - 1 WHERE day = ? AND owner = ? AND checks > 0", (day, owner)
+            )
+
     # ---------------------------------------------------------------- usage
     @staticmethod
     def usage_day() -> str:
@@ -289,6 +351,7 @@ class Store:
 
     def usage_incr(self, *, serp: int = 0, llm: int = 0, day: str | None = None) -> None:
         day = day or self.usage_day()
+        _count_spend(serp)
         with self._lock:
             self._conn.execute(
                 "INSERT INTO usage (day, serp_calls, llm_calls) VALUES (?, ?, ?)"
@@ -302,8 +365,22 @@ class Store:
         day = self.usage_day()
         with self._lock:
             self._conn.execute("INSERT OR IGNORE INTO usage (day) VALUES (?)", (day,))
-            return self._conn.execute("UPDATE usage SET serp_calls = serp_calls + 1 WHERE day = ? AND serp_calls < ?",
-                                      (day, cap)).rowcount > 0
+            reserved = self._conn.execute(
+                "UPDATE usage SET serp_calls = serp_calls + 1 WHERE day = ? AND serp_calls < ?", (day, cap)
+            ).rowcount > 0
+        if reserved:
+            _count_spend(1)
+        return reserved
+
+    def usage_reserve_llm(self, limit: int, *, day: str | None = None) -> bool:
+        """Count one AI reading before it is sent, unless that would pass the day's limit (0 = no limit)."""
+        day = day or self.usage_day()
+        with self._lock:
+            self._conn.execute("INSERT OR IGNORE INTO usage (day) VALUES (?)", (day,))
+            return self._conn.execute(
+                "UPDATE usage SET llm_calls = llm_calls + 1 WHERE day = ? AND (? = 0 OR llm_calls < ?)",
+                (day, limit, limit),
+            ).rowcount > 0
 
     def usage_get(self, day: str | None = None) -> dict[str, int]:
         day = day or self.usage_day()
@@ -328,8 +405,15 @@ class Store:
             self._conn.execute(
                 "DELETE FROM investigations WHERE created_at < ?", (now - retention_days * 86400,)
             )
-            self._conn.execute("DELETE FROM llm_cache WHERE created_at < ?", (now - LLM_CACHE_TTL_S,))
+            llm_ttl = min(LLM_CACHE_TTL_S, retention_days * 86400)
+            self._conn.execute("DELETE FROM llm_cache WHERE created_at < ?", (now - llm_ttl,))
+            # readings with no report: left by earlier versions when a check was stopped
+            self._conn.execute(
+                "DELETE FROM llm_cache WHERE key NOT IN"
+                " (SELECT llm_key FROM investigations WHERE llm_key IS NOT NULL)"
+            )
             self._conn.execute("DELETE FROM user_usage WHERE day < ?", (self._days_ago(30),))
+        self._truncate_wal()
 
     @staticmethod
     def _days_ago(days: int) -> str:
@@ -349,5 +433,9 @@ class Store:
             self._conn.execute("SELECT 1").fetchone()
 
     def close(self) -> None:
+        if self.closed:
+            return
+        self._truncate_wal()
         with self._lock:
             self._conn.close()
+            self.closed = True

@@ -29,22 +29,25 @@ from fastapi.responses import (
     StreamingResponse,
 )
 from fastapi.staticfiles import StaticFiles
+from starlette.requests import ClientDisconnect
 
 from scamurai import __version__
-from scamurai.config import PACKAGE_DIR, get_settings
+from scamurai.config import PACKAGE_DIR, get_settings, startup_problem
 from scamurai.errors import InputError, ScamuraiError
 from scamurai.ingest.images import MAX_UPLOAD_BYTES, sniff
 from scamurai.ingest.validate import validate_input
 from scamurai.investigate.orchestrator import Investigator
 from scamurai.logs import log_event, setup_logging
 from scamurai.metrics import METRICS
-from scamurai.store import Store
+from scamurai.store import SEARCH_SPEND, Store
 from scamurai.web.limits import BodyLimit, RateLimiter, client_key
 
 log = logging.getLogger("scamurai.web")
 STATIC = Path(__file__).resolve().parent / "static"
 COOKIE = "scamurai_token"
 TOO_LARGE = "That image is over 5 MB. Try a smaller screenshot."
+BODY_TIMEOUT_S = 20.0  # to receive a whole request body
+LOGIN_BODY_BYTES = 16 * 1024
 
 HEADERS = {
     "Content-Security-Policy": (
@@ -81,7 +84,8 @@ def allowed_hosts(host_setting: str, extra: str) -> set[str]:
     hosts = {"127.0.0.1", "localhost", "[::1]"}
     hosts |= {h.strip().lower() for h in extra.split(",") if h.strip()}
     if host_setting not in ("0.0.0.0", "::", ""):
-        hosts.add(_hostname(host_setting))
+        bare_ipv6 = host_setting.count(":") > 1 and not host_setting.startswith("[")
+        hosts.add(_hostname(f"[{host_setting}]" if bare_ipv6 else host_setting))
     return hosts
 
 
@@ -89,11 +93,16 @@ def create_app() -> FastAPI:
     settings = get_settings()
     setup_logging(settings.scamurai_log_level)
     store = Store(settings.db_path)
+    problem = startup_problem(settings, bool(store.token_list()))
+    if problem:
+        store.close()
+        raise RuntimeError(problem)
     investigator = Investigator(settings, store)
     limiter = RateLimiter(settings.scamurai_rate_limit_per_10min, 600)
     login_limiter = RateLimiter(10, 600)
     slots = asyncio.Semaphore(settings.scamurai_max_concurrent_investigations)
-    waiting = 0
+    capacity = settings.scamurai_max_concurrent_investigations + settings.scamurai_max_queued_investigations
+    admitted = 0  # checks running, waiting, or still uploading
     shared_token = settings.scamurai_access_token.get_secret_value().strip() if settings.scamurai_access_token else ""
     retention = settings.scamurai_report_retention_days
     hosts = allowed_hosts(settings.scamurai_host, settings.scamurai_allowed_hosts)
@@ -109,6 +118,8 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if store.closed:  # the same app started a second time
+            store.open()
         pruner = asyncio.create_task(prune_hourly())
         try:
             yield
@@ -116,6 +127,7 @@ def create_app() -> FastAPI:
             pruner.cancel()
             with suppress(asyncio.CancelledError):
                 await pruner
+            store.close()
 
     app = FastAPI(title="Scamurai", version=__version__, docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
@@ -131,15 +143,23 @@ def create_app() -> FastAPI:
             return {"id": "shared", "daily_checks": None}
         return store.token_find(token)
 
-    def user_of(request: Request) -> dict[str, Any] | None:
+    def token_of(request: Request) -> str:
         bearer = request.headers.get("authorization", "")
-        return find_user(request.headers.get("x-scamurai-token")
-                         or (bearer[7:].strip() if bearer[:7].lower() == "bearer " else "")
-                         or request.cookies.get(COOKIE) or "")
+        return (request.headers.get("x-scamurai-token")
+                or (bearer[7:].strip() if bearer[:7].lower() == "bearer " else "")
+                or request.cookies.get(COOKIE) or "")
+
+    def too_many_attempts() -> Response:
+        return _refuse("rate_limited", "Too many attempts. Please wait a few minutes.", 429, retryable=True)
+
+    def release_slot() -> None:
+        nonlocal admitted
+        admitted -= 1
 
     async def guard(request: Request) -> Response | None:
         """The reason to refuse this request, if any. Runs before the body is read."""
-        path = request.url.path
+        nonlocal admitted
+        path = request.scope["path"]
         if path == "/healthz":  # load balancers call it by IP address and without credentials
             return None
         # DNS rebinding: a page on evil.example that re-resolves to 127.0.0.1 still sends its own Host.
@@ -149,47 +169,64 @@ def create_app() -> FastAPI:
         # CSRF: another site can't make the browser start (and pay for) checks or delete reports here.
         if request.method not in ("GET", "HEAD"):
             origin = request.headers.get("origin")
-            if request.headers.get("sec-fetch-site") == "cross-site" or (
-                    origin is not None and urlsplit(origin).netloc.lower() != host.lower()):
+            try:
+                foreign = origin is not None and urlsplit(origin).netloc.lower() != host.lower()
+            except ValueError:  # e.g. "http://["
+                foreign = True
+            if foreign or request.headers.get("sec-fetch-site") == "cross-site":
                 return _refuse("cross_site", "Cross-site requests are not allowed.", 403)
         visitor = client_key(request.client.host if request.client else None)
         if path == "/api/login":
-            if not login_limiter.allow(visitor):
-                return _refuse("rate_limited", "Too many attempts. Please wait a few minutes.", 429, retryable=True)
-            return None
+            return too_many_attempts() if login_limiter.blocked(visitor) else None
         request.state.owner, request.state.daily = "local", 0
         if path.startswith("/api/") or path == "/metrics":
             if sign_in_required():
-                user = user_of(request)
+                token = token_of(request)
+                if token and login_limiter.blocked(visitor):  # wrong tokens in a header count like wrong sign-ins
+                    return too_many_attempts()
+                user = find_user(token)
                 if user is None:
+                    if token:
+                        login_limiter.allow(visitor)
                     return _refuse("unauthorized", "Please sign in with your access token.", 401)
                 daily = user["daily_checks"]
                 request.state.owner = user["id"]
                 request.state.daily = settings.scamurai_checks_per_user_per_day if daily is None else daily
         if path == "/api/investigations" and request.method == "POST":
-            if waiting >= settings.scamurai_max_queued_investigations:
+            if admitted >= capacity:
                 return _refuse("busy", "Scamurai is very busy right now. Please try again in a minute.", 503,
                                retryable=True)
             owner = request.state.owner
             if not limiter.allow(visitor if owner in ("local", "shared") else f"user:{owner}"):
                 return _refuse("rate_limited", "Too many checks in a short time. Please wait a few minutes.", 429,
                                retryable=True)
+            # Taken before the body is read, so held-back uploads can't all pass. BodyLimit gives it back.
+            admitted += 1
+            request.scope["scamurai.release"] = release_slot
         return None
 
     @app.middleware("http")
     async def security(request: Request, call_next):  # type: ignore[no-untyped-def]
-        response: Response = await guard(request) or await call_next(request)
+        try:
+            response: Response = await guard(request) or await call_next(request)
+        except ClientDisconnect:
+            response = Response(status_code=400)
+        except Exception:  # noqa: BLE001 — an error page still carries the security headers
+            log.exception("request failed")
+            response = _err(ScamuraiError("internal", "Something went wrong on our side. Please try again.",
+                                          status=500, retryable=True))
         for name, value in HEADERS.items():
             response.headers[name] = value
-        if request.url.scheme == "https":
+        if request.scope["scheme"] == "https":
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
-        if request.url.path.startswith("/static/"):
+        if request.scope["path"].startswith("/static/"):
             response.headers.setdefault("Cache-Control", "no-cache")  # revalidate, so UI updates show up
-        elif request.url.path.startswith("/api/"):
+        elif request.scope["path"].startswith("/api/"):
             response.headers.setdefault("Cache-Control", "no-store")
         return response
 
-    app.add_middleware(BodyLimit, max_bytes=MAX_UPLOAD_BYTES + 256 * 1024, message=TOO_LARGE)  # outermost
+    app.add_middleware(BodyLimit, max_bytes=MAX_UPLOAD_BYTES + 256 * 1024, message=TOO_LARGE,  # outermost
+                       path_limits={"/api/login": LOGIN_BODY_BYTES}, timeout_s=BODY_TIMEOUT_S, headers=HEADERS)
 
     # ------------------------------------------------------------------ pages
     @app.get("/", include_in_schema=False)
@@ -222,8 +259,12 @@ def create_app() -> FastAPI:
 
     # ------------------------------------------------------------------ session
     @app.post("/api/login")
-    async def login(request: Request, token: str = Form("", max_length=200)) -> JSONResponse:
+    async def login(request: Request, token: str = Form("", max_length=200)) -> Response:
+        visitor = client_key(request.client.host if request.client else None)
+        if login_limiter.blocked(visitor):  # again: many may have passed the guard while still uploading
+            return too_many_attempts()
         if find_user(token.strip()) is None:
+            login_limiter.allow(visitor)
             return _refuse("unauthorized", "That access token isn't valid.", 401)
         response = JSONResponse({"status": "ok"})
         response.set_cookie(COOKIE, token.strip(), httponly=True, samesite="strict", max_age=30 * 86400,
@@ -313,6 +354,7 @@ def create_app() -> FastAPI:
         except ScamuraiError as exc:
             return _err(exc)
         owner = request.state.owner
+        day = store.usage_day()
         if owner != "local" and not store.user_reserve(owner, request.state.daily):
             return _refuse("daily_limit", "You've used all your checks for today. They reset at 05:30 IST.", 429)
 
@@ -322,15 +364,12 @@ def create_app() -> FastAPI:
             await queue.put(event)
 
         async def run_check() -> None:
-            nonlocal waiting
             if slots.locked():
                 await emit({"type": "queued"})
-            waiting += 1
             METRICS.inc("scamurai_queued")
             try:
                 await slots.acquire()
             finally:
-                waiting -= 1
                 METRICS.inc("scamurai_queued", -1)
             METRICS.inc("scamurai_running")
             try:
@@ -342,15 +381,23 @@ def create_app() -> FastAPI:
                 METRICS.inc("scamurai_running", -1)
                 slots.release()
 
+        def refund(spend: list[int]) -> None:
+            if owner != "local" and spend[0] <= 0:  # nothing billed for this check
+                store.user_release(owner, day)
+
         async def runner() -> None:
+            spend = [0]
+            SEARCH_SPEND.set(spend)  # this task's context; the searches it starts share the same list
             try:
                 await run_check()
             except ScamuraiError as exc:
+                refund(spend)
                 METRICS.inc("scamurai_check_errors_total", code=exc.code)
                 await emit({"type": "error", **exc.as_dict()})
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001
+                refund(spend)
                 METRICS.inc("scamurai_check_errors_total", code="internal")
                 log.exception("investigation crashed")
                 await emit({"type": "error", "code": "internal",

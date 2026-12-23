@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import io
-import warnings
+import threading
 from dataclasses import dataclass
 
 from PIL import Image, ImageOps
@@ -17,7 +17,9 @@ SERP_MAX_BYTES = 480 * 1024  # SerpApi Image API limit is 500 KB
 FORMATS = ("PNG", "JPEG", "MPO", "WEBP")  # MPO: JPEGs from some phone cameras
 LLM_MAX_EDGE = 1600
 SERP_MAX_EDGE = 1280
-Image.MAX_IMAGE_PIXELS = 40_000_000
+MAX_PIXELS = 4096 * 4096  # about 16 MP: a decoded image takes several bytes a pixel, more than once
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+_DECODING = threading.Lock()  # one image in memory at a time
 
 
 @dataclass(frozen=True)
@@ -47,21 +49,32 @@ def _encode(img: Image.Image, max_edge: int, quality: int) -> bytes:
     return buf.getvalue()
 
 
+def _too_large() -> InputError:
+    return InputError("invalid_image", "That image is too large to process.", status=413)
+
+
 def prepare_image(data: bytes) -> PreparedImage:
     if len(data) > MAX_UPLOAD_BYTES:
         raise InputError("image_too_large", "That image is over 5 MB. Try a smaller screenshot.", status=413)
     if sniff(data) is None:
         raise InputError("invalid_image", "Scamurai can read PNG, JPG or WebP screenshots only.", status=415)
+    with _DECODING:
+        return _decode(data)
+
+
+def _decode(data: bytes) -> PreparedImage:
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(data), formats=FORMATS) as probe:
-                probe.verify()
-            img: Image.Image = Image.open(io.BytesIO(data), formats=FORMATS)
-            img.load()
-            img = ImageOps.exif_transpose(img)  # malformed metadata raises here: keep it inside the try
-    except (Image.DecompressionBombError, Image.DecompressionBombWarning):
-        raise InputError("invalid_image", "That image is too large to process.", status=413) from None
+        with Image.open(io.BytesIO(data), formats=FORMATS) as probe:
+            if probe.width * probe.height > MAX_PIXELS:  # from the header, before any pixel is decoded
+                raise _too_large()
+            probe.verify()
+        img: Image.Image = Image.open(io.BytesIO(data), formats=FORMATS)
+        img.load()
+        img = ImageOps.exif_transpose(img)  # malformed metadata raises here: keep it inside the try
+    except InputError:
+        raise
+    except Image.DecompressionBombError:
+        raise _too_large() from None
     except Exception:
         raise InputError("invalid_image", "That file doesn't look like a valid image.", status=415) from None
 

@@ -38,6 +38,8 @@ REGISTRY: dict[str, SignalDef] = {
         SignalDef("helpline_is_mobile", "I6", "identity", 0.30),
         SignalDef("authority_personal_upi", "I7", "identity", 0.45),
         SignalDef("user_content_link", "I8", "identity", 0.40),
+        SignalDef("ip_address_link", "I9", "identity", 0.60),
+        SignalDef("obfuscated_link", "I10", "identity", 0.45),
         # web evidence — what live search found
         SignalDef("phone_reported", "W1", "web", 0.60),
         SignalDef("domain_reported", "W2", "web", 0.60),

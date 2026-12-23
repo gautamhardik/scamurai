@@ -1,3 +1,13 @@
+{
+	# Don't let a client hold a connection by sending its request very slowly. Responses are not limited.
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+		}
+	}
+}
+
 {$SCAMURAI_DOMAIN} {
 	# Keep the counters private: scrape app:8000/metrics from inside the network instead.
 	respond /metrics 404

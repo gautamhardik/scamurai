@@ -1,6 +1,6 @@
 // Scamurai front end. No framework, no innerHTML with data: everything is built with textContent.
-// Motion (flip words, vanish input, moving cards, tracing beam, gauge, meteors) is plain DOM/CSS and
-// switches off under prefers-reduced-motion.
+// Motion is plain DOM/CSS plus one WebGL scene (scene.js) behind the page. Everything switches off under
+// prefers-reduced-motion, and the page works the same without WebGL.
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -183,6 +183,9 @@ const UI = {
       foot: "Scamurai एक रिसर्च प्रोटोटाइप है, जो SerpApi India Hackathon 2026 के लिए बना। यह सबूत बताता है, गारंटी नहीं।",
       lost1: "ठगी में पैसे गए? कॉल करें", lost2: "या जाएँ", loginTitle: "साइन इन करें",
       loginText: "यह सर्वर निजी है। आपको दिया गया एक्सेस टोकन डालें।", loginLabel: "एक्सेस टोकन", signIn: "साइन इन करें",
+      s1: "Google की खोज सेवाएँ", s2: "चेतावनी के संकेत जिन्हें यह देखता है", s3: "बैंक, कंपनियाँ और दफ़्तर जिन्हें यह पहचानता है",
+      s4: "भाषाएँ: हिंदी, English, Hinglish", howKicker: "यह कैसे काम करता है", howTitle: "आपके और ठगी के बीच चार कदम",
+      c1: "पैसे न भेजें।", c2: "क्लिक न करें।", c3: "पहले जाँचें।", cBtn: "अभी मैसेज जाँचें",
     },
   },
 };
@@ -217,7 +220,27 @@ function checkMeta(c) {
 }
 
 // ------------------------------------------------------------------ state
-const state = { file: null, imageUrl: null, exampleId: null, health: null, controller: null, lastForm: null, busy: false, flipFit: null, ui: "en", preview: null };
+const state = { file: null, imageUrl: null, exampleId: null, health: null, controller: null, lastForm: null, busy: false, flipFit: null, ui: "en", preview: null, mood: "idle" };
+let scene = null;
+
+// The 3D scene follows the check: calm at rest, fast while searching, then the verdict's colour and shape.
+function setMood(name) {
+  state.mood = name;
+  scene?.setMood(name);
+}
+
+async function initScene() {
+  const canvas = $("#scene");
+  const root = document.documentElement;
+  if (!canvas || navigator.connection?.saveData) { root.classList.add("no-3d"); return; }
+  try {
+    const { createScene } = await import("/static/scene.js");
+    scene = createScene(canvas, { still: REDUCED });
+  } catch { /* the page works without it */ }
+  if (!scene) { root.classList.add("no-3d"); canvas.hidden = true; return; }
+  canvas.classList.add("on");
+  scene.setMood(state.mood);
+}
 
 // ------------------------------------------------------------------ boot
 document.addEventListener("DOMContentLoaded", () => {
@@ -226,6 +249,8 @@ document.addEventListener("DOMContentLoaded", () => {
   bindForm();
   bindLogin();
   bindPointerFx();
+  bindMotion();
+  initScene();
   flipWords($("#flip"), FLIP_WORDS);
   cyclePlaceholders();
   start();
@@ -425,6 +450,7 @@ function syncPlaceholder() {
 // spotlight under it, and product cards tilt a little.
 function bindPointerFx() {
   const card = $("#form");
+  const light = $("#cursor-light");
   let target = 0;
   let cur = 0;
   let raf = 0;
@@ -447,17 +473,71 @@ function bindPointerFx() {
       spot.style.setProperty("--mx", `${e.clientX - r.left}px`);
       spot.style.setProperty("--my", `${e.clientY - r.top}px`);
     }
-    const p = !REDUCED && e.target.closest?.(".product");
+    if (REDUCED || e.pointerType === "touch") return;
+    light.classList.add("on");
+    light.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+    const p = e.target.closest?.(".product, .tilt");
     if (p) {
       const r = p.getBoundingClientRect();
-      p.style.setProperty("--ry", `${((e.clientX - r.left) / r.width - 0.5) * 14}deg`);
-      p.style.setProperty("--rx", `${(0.5 - (e.clientY - r.top) / r.height) * 14}deg`);
+      const max = p.classList.contains("tilt") ? 7 : 14;
+      p.style.setProperty("--ry", `${((e.clientX - r.left) / r.width - 0.5) * max}deg`);
+      p.style.setProperty("--rx", `${(0.5 - (e.clientY - r.top) / r.height) * max}deg`);
+    }
+    const m = e.target.closest?.(".cta-wrap"); // the main button leans toward the pointer
+    if (m) {
+      const r = m.getBoundingClientRect();
+      m.style.setProperty("--tx", `${((e.clientX - r.left) / r.width - 0.5) * 12}px`);
+      m.style.setProperty("--ty", `${((e.clientY - r.top) / r.height - 0.5) * 10}px`);
     }
   }, { passive: true });
   document.addEventListener("pointerout", (e) => {
-    const p = e.target.closest?.(".product");
+    const p = e.target.closest?.(".product, .tilt");
     if (p && !p.contains(e.relatedTarget)) { p.style.removeProperty("--rx"); p.style.removeProperty("--ry"); }
+    const m = e.target.closest?.(".cta-wrap");
+    if (m && !m.contains(e.relatedTarget)) { m.style.removeProperty("--tx"); m.style.removeProperty("--ty"); }
   });
+  document.documentElement.addEventListener("pointerleave", () => light.classList.remove("on"));
+}
+
+// Scroll-driven motion: the progress bar, sections that rise into place, numbers that count up.
+function bindMotion() {
+  const bar = $("#scroll-bar");
+  const onScroll = () => {
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    bar.style.setProperty("--p", max > 0 ? Math.min(1, window.scrollY / max).toFixed(4) : "0");
+  };
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", onScroll);
+  onScroll();
+
+  $("#to-top").addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: REDUCED ? "auto" : "smooth" });
+    setTimeout(() => $("#text").focus({ preventScroll: true }), REDUCED ? 0 : 600);
+  });
+
+  const fx = [...document.querySelectorAll(".fx")];
+  const countUp = (b) => {
+    const end = Number(b.dataset.count);
+    const t0 = performance.now();
+    const tick = (t) => {
+      const k = Math.min(1, (t - t0) / 1400);
+      b.textContent = String(Math.round(end * (1 - Math.pow(1 - k, 4))));
+      if (k < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    setTimeout(() => { b.textContent = String(end); }, 1600); // rAF pauses in background tabs
+  };
+  if (REDUCED || !("IntersectionObserver" in window)) { fx.forEach((e) => e.classList.add("in")); return; }
+  const io = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue;
+      en.target.classList.add("in");
+      const b = en.target.querySelector?.("[data-count]");
+      if (b) countUp(b);
+      io.unobserve(en.target);
+    }
+  }, { rootMargin: "0px 0px -8% 0px" });
+  fx.forEach((e, i) => { e.style.setProperty("--d", `${(i % 4) * 0.08}s`); io.observe(e); });
 }
 
 // ------------------------------------------------------------------ form
@@ -667,7 +747,10 @@ function wrapText(ctx, text, maxW) {
 // ------------------------------------------------------------------ investigation stream
 function show(view) {
   for (const id of ["view-home", "view-login", "view-run", "view-report"]) $("#" + id).hidden = id !== view;
+  $("#report-orb").hidden = view !== "view-report";
+  if (view === "view-home" || view === "view-login") setMood("idle");
   if (view === "view-home") { $("#text").classList.remove("vanishing"); $("#vanish").width = 0; state.flipFit?.(); }
+  scene?.refresh();
   window.scrollTo({ top: 0, behavior: REDUCED ? "auto" : "smooth" });
 }
 
@@ -704,7 +787,7 @@ async function run(fd, retried = false) {
   const cancel = h("button", { class: "btn ghost", type: "button", onclick: () => { state.controller?.abort(); show("view-home"); } }, U.cancel);
   view.replaceChildren(...[
     h("div", { class: "run-head" },
-      h("div", { class: "scanner", "aria-hidden": "true" }, icon("shield")),
+      h("div", { class: "scanner", "aria-hidden": "true", "data-orb": "1" }, icon("shield")),
       h("div", {}, h("h2", { class: "shimmer", text: U.checking }), h("p", { class: "run-sub", text: U.running })),
       cancel),
     inputPreview(),
@@ -712,6 +795,7 @@ async function run(fd, retried = false) {
   ].filter(Boolean));
   addStep("read", U.waitRead, { status: "running" });
   show("view-run");
+  setMood("scan");
   const slow = setTimeout(() => {
     if (steps.read?.classList.contains("running")) setStep("read", "running", U.slow);
   }, 8000);
@@ -831,6 +915,7 @@ function renderError(title, message, retryable = true) {
       retryable && state.lastForm ? h("button", { class: "btn primary", type: "button", onclick: () => run(state.lastForm.fd) }, icon("refresh"), U.again) : null,
       h("button", { class: "btn ghost", type: "button", onclick: () => show("view-home") }, U.back))));
   show("view-report");
+  setMood("UNVERIFIED");
 }
 
 // ------------------------------------------------------------------ report motion
@@ -1028,6 +1113,7 @@ function renderReport(r) {
   view.replaceChildren(...[tools ? h("div", { class: "report-tools" }, tools) : null, verdict, urgentFirst ? todo : null, why, ok,
     urgentFirst ? null : todo, checked, decided, read, stored ? voteRow(r, t) : null, actions].filter(Boolean));
   show("view-report");
+  setMood(r.level);
   observeReveals(view);
 }
 

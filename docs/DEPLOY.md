@@ -14,7 +14,9 @@ docker compose run --rm app token create "Asha"      # shown once; one token per
 docker compose up -d
 ```
 
-The server refuses to start on a public address until at least one token exists.
+The server refuses to start until at least one token exists whenever other people can reach it: a public address
+(`SCAMURAI_HOST`) or a public name in `SCAMURAI_ALLOWED_HOSTS`, including behind a proxy on the same machine. The only
+exception is replay (demo) mode bound to this machine. A shared `SCAMURAI_ACCESS_TOKEN` must be at least 16 characters.
 
 | Task | Command |
 |---|---|
@@ -23,7 +25,23 @@ The server refuses to start on a public address until at least one token exists.
 | See which verdicts readers disagreed with | `… app feedback` |
 | Update or restart | `docker compose up -d --build`. Running checks get up to 3 minutes to finish. |
 | Back up (safe while running) | `docker compose exec app scamurai backup /data/backup-$(date +%F).sqlite3`, then copy it off the server |
-| Restore | Stop the app, replace `/data/scamurai.sqlite3` with the backup, start it again |
+| Restore | See [Restoring a backup](#restoring-a-backup) |
+
+## Restoring a backup
+
+The database has two side files, `scamurai.sqlite3-wal` and `scamurai.sqlite3-shm`. Remove them before copying a
+backup into place: a leftover `-wal` file would be replayed over the backup and undo the restore.
+
+```bash
+docker compose stop app
+# only if the backup is no longer on the server's volume:
+docker compose cp backup-2026-01-31.sqlite3 app:/data/backup-2026-01-31.sqlite3
+docker compose run --rm --entrypoint sh app -c \
+  'rm -f /data/scamurai.sqlite3-wal /data/scamurai.sqlite3-shm && cp /data/backup-2026-01-31.sqlite3 /data/scamurai.sqlite3'
+docker compose start app
+```
+
+A restore also brings back the tokens as they were then: revoke again any you revoked after the backup was taken.
 
 ## Capacity
 
@@ -49,7 +67,8 @@ Then also set `SCAMURAI_VISION_MODELS` and `SCAMURAI_TEXT_MODELS` (JSON lists) t
 ## Behind a different proxy
 
 Set `SCAMURAI_ALLOWED_HOSTS` to the public name and `SCAMURAI_TRUSTED_PROXIES` to the proxy's address or network.
-Without the second, every visitor shares one rate limit. Never set it to a range you don't control: anyone in it can
+Without the second, every visitor shares one rate limit
+(and ten wrong tokens from anyone block sign-in attempts for everyone for ten minutes). Never set it to a range you don't control: anyone in it can
 pretend to be any visitor. The proxy must pass the `Host` header through and must not buffer responses.
 
 ## Before opening it to the public

@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from scamurai.knowledge.patterns import news_query, sanitize_query_term, upi_is_requested
+from scamurai.knowledge.patterns import classify_scheme, news_query, sanitize_query_term, upi_is_requested
 from scamurai.models import ClaimGraph, Entity, SearchSpec, SkippedCheck
 
 LABELS = {
@@ -46,6 +46,16 @@ class Plan:
     round1: list[SearchSpec] = field(default_factory=list)
     skipped: list[SkippedCheck] = field(default_factory=list)
     reason: str = ""
+
+
+# Schemes where a genuine organisation publishes its own helpline.
+HELPLINE_SCHEMES = {"customer_care", "kyc_update", "bank_account_block", "courier_customs", "electricity_disconnection",
+                    "tax_refund", "gas_connection", "traffic_challan"}
+
+
+def schemes(graph: ClaimGraph) -> set[str]:
+    """The reader's scheme and the keyword one: a reader steered to another scheme can't switch checks off."""
+    return {graph.scheme, classify_scheme(graph.haystack)}
 
 
 def _main_org(graph: ClaimGraph) -> Entity | None:
@@ -219,7 +229,7 @@ def plan_round2(
     phones = [p for p in graph.of("phone")[:2] if p.id not in confirmed_phones]
     # The official-number check only makes sense when the number is presented as the organisation's
     # own (a helpline, an alert); a seller's WhatsApp number in a deal isn't claimed to be Nike's.
-    if official_domains and graph.scam_type != "shopping_deal":
+    if official_domains and (graph.scam_type != "shopping_deal" or schemes(graph) & HELPLINE_SCHEMES):
         domain = official_domains[0]
         # Banks are moving to .bank.in (SBI's contact pages now live on sbi.bank.in): search both.
         sites = [domain] + [d for d in official_domains[1:] if d.endswith(".bank.in")][:1]

@@ -18,7 +18,8 @@ from scamurai.ingest import regex_extract as rx
 from scamurai.ingest.images import PreparedImage
 from scamurai.ingest.redact import redact_pii
 from scamurai.knowledge import domains
-from scamurai.knowledge.patterns import SCHEME_CATEGORY, classify_scheme
+from scamurai.knowledge.normalize import clean
+from scamurai.knowledge.patterns import SCHEME_CATEGORY, classify_scheme, detect_message_patterns
 from scamurai.llm.client import LLMClient
 from scamurai.models import SCHEME_TO_TYPE, SCHEMES, Action, ClaimGraph, Entity, InvestigationInput, Pressure
 
@@ -154,7 +155,8 @@ def build_graph(inp: InvestigationInput, text: str, llm: dict[str, Any] | None, 
     llm = llm or {}
     raw_ocr = llm.get("ocr_text")
     ocr, _ = redact_pii(raw_ocr[:6000] if isinstance(raw_ocr, str) else "")
-    haystack = "\n".join(p for p in (text, ocr, inp.url or "", inp.phone or "") if p)
+    text, ocr = clean(text), clean(ocr)
+    haystack = clean("\n".join(p for p in (text, ocr, inp.url or "", inp.phone or "") if p))
     hay_digits = _digits(haystack)
     hay_lower = domains.refang(haystack.lower())
 
@@ -197,8 +199,10 @@ def build_graph(inp: InvestigationInput, text: str, llm: dict[str, Any] | None, 
                                                                  "free_mail": domains.is_free_mail(dom)})
     all_links = rx.links(haystack)
     for f in rx.urls(haystack):
+        disguised = any(link.obfuscated for link in all_links if link.value == f.value)
         targets = [t for link in all_links if link.value == f.value if (t := domains.redirect_target(link.raw))]
-        add("url", f.raw, f.value, source=src(f.raw), attrs=_url_attrs(f.value, redirects=bool(targets)))
+        add("url", f.raw, f.value, source=src(f.raw),
+            attrs=_url_attrs(f.value, redirects=bool(targets), obfuscated=disguised))
         for target in dict.fromkeys(targets):  # where the link really goes
             add("url", target, target, source=src(f.raw), attrs=_url_attrs(target))
     for f in rx.upi_ids(haystack):
@@ -223,7 +227,10 @@ def build_graph(inp: InvestigationInput, text: str, llm: dict[str, Any] | None, 
                 ent.attrs["purpose"] = a.get("purpose") if isinstance(a.get("purpose"), str) else "other"
 
     # --- organisation
-    claimed = _as_dict(llm.get("claimed_org"))
+    # A message that talks to the AI reader doesn't get to choose what the reader says it is.
+    steered = bool(llm.get("ai_directed_text")) or any(
+        h.signal == "ai_injection_text" for h in detect_message_patterns(haystack))
+    claimed = {} if steered else _as_dict(llm.get("claimed_org"))
     org_name = _grounded_name(claimed.get("name"), haystack)
     if claimed.get("name") and not org_name:
         ungrounded += 1
@@ -303,7 +310,7 @@ def build_graph(inp: InvestigationInput, text: str, llm: dict[str, Any] | None, 
     ai_text = [q[:200] for q in (_grounded_name(t, haystack, 80) for t in _as_list(llm.get("ai_directed_text"))[:3]) if q]
 
     # --- classification
-    scheme = llm.get("scheme") if llm.get("scheme") in SCHEMES else None
+    scheme = llm.get("scheme") if llm.get("scheme") in SCHEMES and not steered else None
     keyword_scheme = classify_scheme(haystack)
     if scheme in (None, "other"):
         scheme = keyword_scheme
@@ -351,11 +358,11 @@ def _claims_to_be(key: str, alias: str, prose: str) -> bool:
                           rf"\b(?:from|by|team)\s+{name}|-\s*{name}\s*$", prose))
 
 
-def _url_attrs(host: str, redirects: bool = False) -> dict[str, Any]:
+def _url_attrs(host: str, redirects: bool = False, obfuscated: bool = False) -> dict[str, Any]:
     reg = domains.registrable(host)
     brand = domains.brand_in_domain(host)
     look = domains.lookalike_of(host)
-    owns = not redirects and domains.confirms_owner(host)
+    owns = not redirects and not obfuscated and domains.confirms_owner(host)
     official_org = domains.org_for_domain(reg) if reg and owns else None
     return {
         "host": host,
@@ -368,6 +375,8 @@ def _url_attrs(host: str, redirects: bool = False) -> dict[str, Any]:
         "punycode": domains.is_punycode(host),
         "shortener": domains.is_shortener(host),
         "redirects": redirects,
+        "ip": domains.is_public_ip(host),
+        "obfuscated": obfuscated,
         "user_content": domains.is_user_content(host),
         "confirms_owner": owns,
         "suspicious_tld": domains.is_suspicious_tld(host),

@@ -12,8 +12,8 @@ Gates keep weak evidence from producing strong verdicts:
   G3  Official confirmation + risk evidence on the same entity → at most SUSPICIOUS ("mixed").
   G4  LOW needs an official page listing the number, or links on the official domain. A real job listing,
       a Maps pin or a plausible price says nothing about who sent the message.
-  G5  LOW also needs every number, link, email and payment ID in the message to be confirmed, and no
-      warning sign about identity, credentials, secrecy or app installs. Otherwise it is UNVERIFIED.
+  G5  LOW also needs every number, link, email and payment ID in the message to be confirmed, no warning
+      sign of any kind, and nothing asked of the reader. Otherwise it is UNVERIFIED.
 """
 
 from __future__ import annotations
@@ -29,8 +29,6 @@ SUSPICIOUS_THRESHOLD = 35
 MESSAGE_ONLY_CAP = 55
 TRUST_FLOOR = 0.3  # w·c of the weakest trust signal that can support a "no major warning signs" verdict
 CONFIRMING = {"phone_on_official_site", "domain_official"}
-BLOCKS_REASSURANCE = {"secrecy_request", "sensitive_data_request", "phone_reported", "domain_reported", "upi_reported",
-                      "official_contact_mismatch"}
 CONTRADICTING = {"phone_reported", "domain_reported", "brand_lookalike_domain", "official_domain_mismatch"}
 
 
@@ -57,8 +55,10 @@ def evaluate(
     checks_with_results: int,
     independent_sources: int,
     unconfirmed: int = 0,
+    asks: bool = False,
 ) -> Evaluation:
-    """`unconfirmed`: numbers, links, emails and payment IDs in the message that no official source confirmed."""
+    """`unconfirmed`: numbers, links, emails and payment IDs in the message that no official source confirmed.
+    `asks`: the message asks the reader to pay, hand something over, install, click or get in touch."""
     risk = [s for s in signals if s.polarity == "risk"]
     trust = [s for s in signals if s.polarity == "trust"]
     r = _noisy_or([s.contribution for s in risk])
@@ -104,8 +104,7 @@ def evaluate(
         level = "SUSPICIOUS"  # an OTP, fee, extortion or app-install demand is never merely "couldn't verify"
     elif coverage >= 0.6 and verifiable >= 1 and any(
             s.id in CONFIRMING and s.contribution >= TRUST_FLOOR for s in trust):
-        blocked = any(REGISTRY[s.id].category == "identity" or s.id in BLOCKS_REASSURANCE for s in risk)
-        level = "UNVERIFIED" if blocked or unconfirmed else "LOW_RISK"
+        level = "UNVERIFIED" if risk or unconfirmed or asks else "LOW_RISK"
         if level == "UNVERIFIED":
             caps.append("partly_confirmed")
     else:
@@ -117,7 +116,8 @@ def evaluate(
     if level == "UNVERIFIED" or contradiction:
         confidence = "low"
     elif coverage >= 0.8 and (independent_sources >= 2 or deterministic_identity
-                              or (level == "LOW_RISK" and any(s.contribution >= 0.5 for s in trust))):
+                              or (level == "LOW_RISK" and checks_with_results
+                                  and any(s.contribution >= 0.5 for s in trust))):
         confidence = "high"
     elif coverage >= 0.5:
         confidence = "medium"

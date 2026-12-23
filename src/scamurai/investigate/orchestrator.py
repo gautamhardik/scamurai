@@ -30,6 +30,7 @@ from scamurai.investigate.checks import (
     verifiable_entities,
 )
 from scamurai.investigate.evidence import EvidenceBook
+from scamurai.knowledge.patterns import asks_something
 from scamurai.llm.client import LLMClient
 from scamurai.llm.extract import extract_claims
 from scamurai.logs import log_event
@@ -162,6 +163,7 @@ class Investigator:
             checks_with_results=sum(1 for c in completed if c.n_results > 0),
             independent_sources=independent_sources(signals, book),
             unconfirmed=len(unconfirmed_contacts(ctx, signals)) + unsearchable_contacts(graph.haystack),
+            asks=asks_something(graph.haystack),
         )
         stats = ReportStats(
             searches_planned=len(check_list),
