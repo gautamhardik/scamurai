@@ -7,9 +7,11 @@ must fuzzy-match the same text. Anything else the model says is dropped and coun
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
 import secrets
+from collections.abc import Callable
 from typing import Any
 
 from rapidfuzz import fuzz
@@ -25,6 +27,7 @@ from scamurai.models import SCHEME_TO_TYPE, SCHEMES, Action, ClaimGraph, Entity,
 
 PROMPT_VERSION = "extract-v2"
 
+_INLINE_CHARS = 500  # up to about 100 ms of text rules
 _CATEGORIES = ["bank", "government", "utility", "telecom", "courier", "ecommerce", "employer", "fintech", "brand", "other"]
 _SCHEMA = (
     '{"language":"en|hi|hinglish|mixed|other","ocr_text":"string","content_kind":"sms|whatsapp|email|social_post|'
@@ -106,6 +109,14 @@ def _as_list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
+async def off_loop[T](size: int, fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+    """Run a text rule in a thread when the message is long enough to stall other requests; a short one takes
+    milliseconds and runs in place."""
+    if size <= _INLINE_CHARS:
+        return fn(*args, **kwargs)
+    return await asyncio.to_thread(fn, *args, **kwargs)
+
+
 async def extract_claims(
     inp: InvestigationInput,
     image: PreparedImage | None,
@@ -113,7 +124,7 @@ async def extract_claims(
 ) -> tuple[ClaimGraph, dict[str, Any]]:
     """Returns the grounded claim graph and the raw LLM record (for recordings). With `llm=None`
     the graph comes from the deterministic extractors alone."""
-    text, redactions = redact_pii(inp.text or "")
+    text, redactions = await off_loop(len(inp.text or ""), redact_pii, inp.text or "")
     ihash = input_hash(inp, image, text)
 
     llm_data: dict[str, Any] | None = None
@@ -144,7 +155,8 @@ async def extract_claims(
         if result.error:
             notes.append(f"llm:{result.error}")
 
-    graph = build_graph(inp, text, llm_data, has_image=image is not None)
+    size = len(text) + len(str((llm_data or {}).get("ocr_text") or ""))
+    graph = await off_loop(size, build_graph, inp, text, llm_data, has_image=image is not None)
     graph.notes.extend(notes)
     if llm_record:
         graph.llm_model = llm_record.get("model")
@@ -156,7 +168,8 @@ def build_graph(inp: InvestigationInput, text: str, llm: dict[str, Any] | None, 
     raw_ocr = llm.get("ocr_text")
     ocr, _ = redact_pii(raw_ocr[:6000] if isinstance(raw_ocr, str) else "")
     text, ocr = clean(text), clean(ocr)
-    haystack = clean("\n".join(p for p in (text, ocr, inp.url or "", inp.phone or "") if p))
+    url, phone = (redact_pii(v or "")[0] for v in (inp.url, inp.phone))  # fields can carry secrets too
+    haystack = clean("\n".join(p for p in (text, ocr, url, phone) if p))
     hay_digits = _digits(haystack)
     hay_lower = domains.refang(haystack.lower())
 
@@ -178,9 +191,9 @@ def build_graph(inp: InvestigationInput, text: str, llm: dict[str, Any] | None, 
     def src(raw: str) -> str:
         if text and raw.lower() in text.lower():
             return "text"
-        if inp.url and raw.lower() in inp.url.lower():
+        if url and raw.lower() in url.lower():
             return "field"
-        if inp.phone and _digits(raw) and _digits(raw) in _digits(inp.phone):
+        if phone and _digits(raw) and _digits(raw) in _digits(phone):
             return "field"
         return "ocr" if ocr else "text"
 

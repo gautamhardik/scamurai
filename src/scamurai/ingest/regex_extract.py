@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 import phonenumbers
 
@@ -16,12 +17,18 @@ _URL = re.compile(
     r"(?:h(?:tt|xx)ps?://|www\.)[^\s<>\"'`]+"
     rf"|(?<![{_L}_-])(?<![{_L}_-]\.)(?:[{_L}_](?:[{_L}_-]{{0,61}}[{_L}_])?(?:\.|\[\.\]|\(\.\)))+(?:xn--[a-z0-9-]{{2,59}}|[{_LETTERS}]{{2,24}})(?![{_L}_-])"
     r"(?:/[^\s<>\"'`]*)?"
-    r"|(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?/[^\s<>\"'`]*",
+    r"|(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\.?\d)(?::\d{1,5})?(?:/[^\s<>\"'`]*)?",
     re.IGNORECASE,
 )
 # Addresses written so that filters miss them: "sbi-kyc dot in", "sbi-kyc . in", "sbi-kyc。in".
-_TLD = r"(?:co\.in|com|in|net|org|co|xyz|top|online|site|info|shop|live)"
+_TLD = r"(?:co\.in|com|in|net|org|co|xyz|top|online|site|info|shop|live|ml|tk|ga|cf|gq|ly|cc|icu|vip|buzz|click)"
+# Endings that are never an ordinary word after a comma or full stop.
+_SURE_TLD = r"(?:co\.in|com|xyz|ml|tk|gq|icu)"
 _SPACED_DOT = [
+    re.compile(rf"(?<=[a-z0-9]) *[\[({{] *(?:dot|\.) *[\])}}] *(?={_TLD}\b)", re.IGNORECASE),  # "kyc (dot) com"
+    re.compile(rf"(?<=[a-z0-9])(?:,|\. +)(?=(?-i:{_SURE_TLD})\b)", re.IGNORECASE),  # "kyc,com", "kyc. com"
+    re.compile(rf"(?:(?<=[a-z0-9]-[a-z0-9]{{2}})|(?<=[a-z0-9]-[a-z0-9]{{3}}))(?:,|\. +)(?=(?-i:{_TLD})\b)",
+               re.IGNORECASE),
     re.compile(rf"(?<=[a-z0-9]) *[。｡] *(?={_TLD}\b)", re.IGNORECASE),
     re.compile(rf"(?<=[a-z0-9]) +\.(?={_TLD}\b)", re.IGNORECASE),  # "tinyurl .com"
     # "We met . In the evening" is not an address: spaces on both sides need a hyphenated name or a lower-case ending
@@ -53,6 +60,11 @@ class Found:
 
 
 def phones(text: str) -> list[Found]:
+    return list(_phones(text))
+
+
+@lru_cache(maxsize=32)  # the slowest extractor, and several stages need it
+def _phones(text: str) -> tuple[Found, ...]:
     out: dict[str, Found] = {}
     for match in phonenumbers.PhoneNumberMatcher(text, "IN", leniency=phonenumbers.Leniency.POSSIBLE):
         num = match.number
@@ -70,7 +82,7 @@ def phones(text: str) -> list[Found]:
         digits = re.sub(r"\D", "", m.group(0))
         if 8 <= len(digits) <= 11 and not any(f.value.endswith(digits) for f in out.values()):
             out.setdefault(digits, Found(m.group(0).strip(), digits, "toll_free"))
-    return list(out.values())
+    return tuple(out.values())
 
 
 def phone_query_variants(value: str) -> list[str]:
@@ -97,6 +109,12 @@ def phone_display(value: str) -> str:
     return value
 
 
+def _version_number(before: str, host: str) -> bool:
+    """"Version 2.5.1.0" is not an address."""
+    return all(len(part) == 1 for part in host.split(".")) or bool(
+        re.search(r"\b(?:version|ver|v|release|build|firmware|update|section|clause)\.?\s*$", before, re.IGNORECASE))
+
+
 def links(text: str) -> list[Found]:
     """Every web link, in order (`value` is its host). The same host can appear with different paths."""
     text = text.replace("\\", "/")  # browsers read "\" as "/"
@@ -117,7 +135,8 @@ def links(text: str) -> list[Found]:
             continue
         if domains.suffix_of(host).split(".")[-1].lower() in _FILE_EXT:
             continue
-        if domains.is_ip(host) and not (domains.is_public_ip(host) and ("/" in raw or ":" in raw)):
+        if domains.is_ip(host) and not (domains.is_public_ip(host) and (
+                "/" in raw or ":" in raw or not _version_number(text[:m.start()], host))):
             continue
         userinfo = re.match(r"https?://[^/?#]*\.[^/?#]*@", raw, re.IGNORECASE)
         obfuscated = bool(userinfo) or (disguised and raw not in original)

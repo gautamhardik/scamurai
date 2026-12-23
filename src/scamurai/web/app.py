@@ -63,6 +63,12 @@ HEADERS = {
 }
 
 
+DEMO_PRIVACY = ('<p class="hint"><b>This site is a demo on recorded examples.</b> It sends nothing to an AI service, SerpApi or '
+                "Google, and saves nothing you paste. The rest of this page describes the full version.</p>")
+DEMO_PRIVACY_HI = ('<p class="hint"><b>यह साइट रिकॉर्ड किए गए उदाहरणों का डेमो है।</b> यह आपका मैसेज किसी AI सेवा, SerpApi या Google को '
+                   "नहीं भेजती और कुछ भी सेव नहीं करती। इस पेज की बाकी बातें पूरे संस्करण के लिए हैं।</p>")
+
+
 def _err(exc: ScamuraiError) -> JSONResponse:
     return JSONResponse({"error": exc.as_dict()}, status_code=exc.status)
 
@@ -106,6 +112,7 @@ def create_app() -> FastAPI:
     shared_token = settings.scamurai_access_token.get_secret_value().strip() if settings.scamurai_access_token else ""
     retention = settings.scamurai_report_retention_days
     hosts = allowed_hosts(settings.scamurai_host, settings.scamurai_allowed_hosts)
+    ip_header = settings.scamurai_client_ip_header.strip().lower()
     scenarios = json.loads((PACKAGE_DIR / "demo" / "scenarios.json").read_text(encoding="utf-8"))["scenarios"]
 
     async def prune_hourly() -> None:
@@ -149,6 +156,10 @@ def create_app() -> FastAPI:
                 or (bearer[7:].strip() if bearer[:7].lower() == "bearer " else "")
                 or request.cookies.get(COOKIE) or "")
 
+    def visitor_of(request: Request) -> str:
+        named = request.headers.get(ip_header, "").split(",")[0].strip() if ip_header else ""
+        return client_key(named or (request.client.host if request.client else None))
+
     def too_many_attempts() -> Response:
         return _refuse("rate_limited", "Too many attempts. Please wait a few minutes.", 429, retryable=True)
 
@@ -175,7 +186,9 @@ def create_app() -> FastAPI:
                 foreign = True
             if foreign or request.headers.get("sec-fetch-site") == "cross-site":
                 return _refuse("cross_site", "Cross-site requests are not allowed.", 403)
-        visitor = client_key(request.client.host if request.client else None)
+        visitor = visitor_of(request)
+        if path == "/metrics" and settings.scamurai_public_demo:
+            return _refuse("not_found", "Not found.", 404)
         if path == "/api/login":
             return too_many_attempts() if login_limiter.blocked(visitor) else None
         request.state.owner, request.state.daily = "local", 0
@@ -238,7 +251,9 @@ def create_app() -> FastAPI:
         who = " · ".join(escape(x) for x in (settings.scamurai_operator, settings.scamurai_operator_contact) if x)
         page = (STATIC / "privacy.html").read_text(encoding="utf-8")
         page = page.replace("{{operator}}", who or "not stated by the operator").replace(
-            "{{operator_hi}}", who or "संचालक ने नहीं बताया")
+            "{{operator_hi}}", who or "संचालक ने नहीं बताया").replace(
+            "{{demo}}", DEMO_PRIVACY if settings.scamurai_public_demo else "").replace(
+            "{{demo_hi}}", DEMO_PRIVACY_HI if settings.scamurai_public_demo else "")
         return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -260,7 +275,7 @@ def create_app() -> FastAPI:
     # ------------------------------------------------------------------ session
     @app.post("/api/login")
     async def login(request: Request, token: str = Form("", max_length=200)) -> Response:
-        visitor = client_key(request.client.host if request.client else None)
+        visitor = visitor_of(request)
         if login_limiter.blocked(visitor):  # again: many may have passed the guard while still uploading
             return too_many_attempts()
         if find_user(token.strip()) is None:
@@ -284,6 +299,7 @@ def create_app() -> FastAPI:
             "status": "ok",
             "version": __version__,
             "mode": settings.scamurai_mode,
+            "public_demo": settings.scamurai_public_demo,
             "signed_in": sign_in_required(),
             "stores_reports": settings.scamurai_store_reports,
             "retention_days": retention,
@@ -317,8 +333,10 @@ def create_app() -> FastAPI:
         return JSONResponse({"deleted": 1}) if deleted else JSONResponse(not_found, 404)
 
     @app.delete("/api/investigations")
-    async def delete_all_reports(request: Request) -> dict[str, int]:
-        return {"deleted": store.delete_all(owner=request.state.owner)}
+    async def delete_all_reports(request: Request) -> Response:
+        if request.state.owner == "shared":  # one person must not erase what others with the same token saved
+            return _refuse("forbidden", "This access token is shared, so reports can only be deleted one by one.", 403)
+        return JSONResponse({"deleted": store.delete_all(owner=request.state.owner)})
 
     @app.post("/api/investigations/{investigation_id}/feedback")
     async def feedback(request: Request, investigation_id: str, vote: Literal["right", "wrong"] = Form()) -> JSONResponse:

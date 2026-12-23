@@ -82,6 +82,13 @@ const T = {
     now: "What to do now", why: "Why", ok: "What checks out", checked: "What Scamurai checked", how: "How Scamurai decided",
     read: "What Scamurai read", sources: (n) => `${n} source${n === 1 ? "" : "s"}`, again: "Check another message",
     copy: "Copy summary", copied: "Copied", confidence: "Confidence", conf: { high: "High", medium: "Medium", low: "Low" },
+    recorded: "Recorded evidence", fromMessage: "In the message", ran: "Search Scamurai ran", rerun: "Open it to run the same search on Google and check for yourself.",
+    basicOnly: "This message isn't one of the recorded examples, so it was read with basic rules and nothing was searched on the web.",
+    busyAi: "The AI reader was busy, so Scamurai read this with basic rules. If you uploaded a screenshot, paste its text for a fuller check.",
+    copyEnd: { live: "Checked with Scamurai against live web evidence.", replay: "Checked with Scamurai's demo on recorded evidence.", rules: "Read by Scamurai with basic rules only. Nothing was searched on the web." },
+    howText: "Scamurai adds up independent pieces of evidence. Each has a fixed weight (w) and a confidence (c) based on how strong its sources are. Confirming one item, such as a real helpline, never lowers the weight of another. The AI only reads the message; it never sets the score.",
+    signal: "Signal", total: (n) => `Risk points: ${n}/100. This is a weighted total of evidence, not a probability. High risk needs 65+ points and at least one strong web or identity signal.`,
+    stats: (s) => `Searches: ${s.searches_run} (${s.cache_hits} from cache, ${s.credits_spent} live) · reading: ${s.llm_model || s.extraction} · ${Math.round(s.latency_ms / 100) / 10}s`,
     points: "risk points", vote: "Was this verdict right?", right: "Yes", wrong: "No, it's wrong", thanks: "Thanks. Only your vote and the verdict were saved.",
     del: "Delete this report", sure: "Delete for good?", deleted: "Report deleted",
   },
@@ -89,6 +96,15 @@ const T = {
     now: "अब क्या करें", why: "क्यों", ok: "क्या सही निकला", checked: "Scamurai ने क्या जाँचा", how: "Scamurai ने कैसे तय किया",
     read: "Scamurai ने मैसेज से क्या पढ़ा", sources: (n) => `${n} स्रोत`, again: "दूसरा मैसेज जाँचें",
     copy: "सारांश कॉपी करें", copied: "कॉपी हो गया", confidence: "भरोसा", conf: { high: "ज़्यादा", medium: "मध्यम", low: "कम" },
+    src: { official: "आधिकारिक साइट", government: "सरकारी", news: "समाचार", complaint_forum: "शिकायत साइट", registry: "कंपनी रजिस्ट्री",
+      marketplace: "शॉप लिस्टिंग", job_board: "नौकरी लिस्टिंग", maps_place: "Google Maps", social: "सोशल मीडिया", other: "वेब" },
+    recorded: "रिकॉर्ड किए गए सबूत", fromMessage: "मैसेज में", ran: "Scamurai की खोज", rerun: "इसे खोलकर वही खोज Google पर खुद करके देखें।",
+    basicOnly: "यह मैसेज रिकॉर्ड किए गए उदाहरणों में नहीं है, इसलिए इसे सिर्फ़ सामान्य नियमों से पढ़ा गया और वेब पर कुछ नहीं खोजा गया।",
+    busyAi: "AI रीडर व्यस्त था, इसलिए Scamurai ने इसे सामान्य नियमों से पढ़ा। स्क्रीनशॉट डाला था तो उसका टेक्स्ट पेस्ट करके दोबारा जाँचें।",
+    copyEnd: { live: "Scamurai ने इसे वेब के ताज़ा सबूतों से जाँचा।", replay: "Scamurai के डेमो ने इसे रिकॉर्ड किए गए सबूतों से जाँचा।", rules: "Scamurai ने इसे सिर्फ़ सामान्य नियमों से पढ़ा। वेब पर कुछ नहीं खोजा गया।" },
+    howText: "Scamurai अलग-अलग सबूतों को जोड़ता है। हर सबूत का एक तय वज़न (w) और स्रोतों की मज़बूती के हिसाब से भरोसा (c) होता है। एक चीज़ सही निकलने से, जैसे असली हेल्पलाइन, दूसरी चीज़ का वज़न कम नहीं होता। AI सिर्फ़ मैसेज पढ़ता है, अंक तय नहीं करता।",
+    signal: "संकेत", total: (n) => `जोखिम अंक: ${n}/100। यह सबूतों का जोड़ है, संभावना नहीं। ज़्यादा जोखिम के लिए 65 या उससे ज़्यादा अंक और कम से कम एक मज़बूत सबूत चाहिए।`,
+    stats: (s) => `खोजें: ${s.searches_run} (${s.cache_hits} सेव की हुई, ${s.credits_spent} लाइव) · पढ़ा: ${s.llm_model || s.extraction} · ${Math.round(s.latency_ms / 100) / 10} सेकंड`,
     points: "जोखिम अंक", vote: "क्या यह नतीजा सही था?", right: "हाँ", wrong: "नहीं, गलत है", thanks: "धन्यवाद। सिर्फ़ आपका जवाब और नतीजा सेव हुआ।",
     del: "यह रिपोर्ट मिटाएँ", sure: "हमेशा के लिए मिटाएँ?", deleted: "रिपोर्ट मिटा दी गई",
   },
@@ -145,6 +161,10 @@ const UI = {
     willRead: "The whole picture is sent to an AI service", yours: "Your screenshot", shot: "Screenshot", live: "Live", replay: "Replay",
     left: (n) => `${n} searches left`,
     replayText: "Replay mode: these examples run on evidence recorded from live SerpApi searches, so no keys are needed. Run `scamurai serve` for live checks.",
+    demoText: "Demo on recorded evidence: try the examples. A message you paste yourself gets only a basic rules check and isn't searched on Google.",
+    demoPage: { eyebrow: "Evidence recorded from 6 Google engines via SerpApi", lede: "See how Scamurai checks a message's claims against the web and shows you the evidence. Pick one of the examples below.",
+      privacy: "This demo sends your message to no one and saves nothing. Still, never paste OTPs, passwords or card numbers." },
+    errors: {},
     noKey: "SERPAPI_API_KEY is not set. Add it to .env, or run `scamurai demo` to try the recorded examples.",
     badToken: "That access token isn't valid.", reconnecting: "connection lost, trying again…", chips: {},
     tipHead: "While you wait",
@@ -166,6 +186,14 @@ const UI = {
     willRead: "पूरी तस्वीर एक AI सेवा को भेजी जाएगी", yours: "आपका स्क्रीनशॉट", shot: "स्क्रीनशॉट", live: "लाइव", replay: "रिकॉर्डेड",
     left: (n) => `${n} खोजें बाकी`,
     replayText: "रिकॉर्डेड मोड: ये उदाहरण पहले से रिकॉर्ड किए गए सबूतों पर चलते हैं।",
+    demoText: "रिकॉर्ड किए गए सबूतों पर डेमो: उदाहरण आज़माएँ। आपके अपने मैसेज की सिर्फ़ सामान्य नियमों से जाँच होगी, Google पर खोज नहीं होगी।",
+    demoPage: { eyebrow: "SerpApi के ज़रिए Google की 6 सेवाओं से रिकॉर्ड किए गए सबूत", lede: "देखें कि Scamurai मैसेज के दावों को वेब पर कैसे जाँचता है और सबूत दिखाता है। नीचे से कोई उदाहरण चुनें।",
+      privacy: "यह डेमो आपका मैसेज किसी को नहीं भेजता और कुछ सेव नहीं करता। फिर भी OTP, पासवर्ड या कार्ड नंबर कभी न डालें।" },
+    errors: { empty_input: "मैसेज पेस्ट करें, या स्क्रीनशॉट, लिंक या फ़ोन नंबर डालें।", invalid_url: "यह लिंक सही नहीं लगता। http या https वाला लिंक डालें।",
+      invalid_phone: "यह नंबर सही नहीं लगता। पूरे 10 अंक डालें।", invalid_image: "यह तस्वीर पढ़ी नहीं जा सकी। PNG, JPG या WebP स्क्रीनशॉट डालें।",
+      image_too_large: "यह तस्वीर 5 MB से बड़ी है। छोटा स्क्रीनशॉट डालें।", rate_limited: "थोड़े समय में बहुत ज़्यादा कोशिशें हुईं। कुछ मिनट रुकें।",
+      busy: "अभी बहुत लोग जाँच कर रहे हैं। एक मिनट बाद कोशिश करें।", daily_limit: "आज की आपकी सारी जाँचें पूरी हो गईं। ये सुबह 5:30 बजे फिर मिलेंगी।",
+      timeout: "अपलोड में बहुत समय लगा। दोबारा कोशिश करें।", internal: "हमारी तरफ़ से कुछ गड़बड़ हुई। दोबारा कोशिश करें।" },
     noKey: "SERPAPI_API_KEY सेट नहीं है, इसलिए वेब जाँच नहीं हो सकती।",
     badToken: "यह एक्सेस टोकन सही नहीं है।", reconnecting: "संपर्क टूटा, फिर से कोशिश…",
     tipHead: "जब तक जाँच चल रही है",
@@ -179,7 +207,7 @@ const UI = {
       hero1: "क्या यह", hero2: "असली है?", hero3: "Scamurai से पूछें।",
       lede: "मैसेज पेस्ट करें, स्क्रीनशॉट डालें या लिंक लिखें। Scamurai उसके दावों को वेब पर जाँचकर सबूत दिखाता है।",
       textLabel: "संदिग्ध मैसेज", drop: "स्क्रीनशॉट यहाँ छोड़ें", link: "लिंक", phone: "फ़ोन नंबर", addShot: "स्क्रीनशॉट जोड़ें",
-      hide: "जानकारी छिपाएँ", maskTitle: "जानकारी छिपाएँ", maskDone: "यह तस्वीर इस्तेमाल करें", maskUndo: "पिछला हटाएँ", maskCancel: "रद्द करें",
+      hide: "जानकारी छिपाएँ", maskTitle: "जानकारी छिपाएँ", maskDone: "यह तस्वीर इस्तेमाल करें", maskUndo: "पिछला हटाएँ", maskCancel: "रद्द करें", maskKeys: "कीबोर्ड: तीर वाली कुंजियाँ चौखटा खिसकाती हैं, Shift के साथ आकार बदलती हैं, Enter उसे काला कर देता है।",
       maskText: "OTP, कार्ड नंबर या नाम जैसी निजी चीज़ों पर खींचें। तस्वीर भेजने से पहले वे आपके फ़ोन या कंप्यूटर पर ही काली हो जाती हैं।",
       linkOrNumber: "लिंक या नंबर", check: "जाँच करें", signOut: "साइन आउट",
       privacy: "स्क्रीनशॉट डालने से पहले OTP, पासवर्ड और कार्ड नंबर छिपा दें: पूरी तस्वीर एक AI सेवा को, और शॉपिंग डील में SerpApi को भी भेजी जाती है। मैसेज के नाम, नंबर और लिंक Google पर खोजे जाते हैं।",
@@ -208,11 +236,12 @@ function setUiLang(code) {
   for (const el of document.querySelectorAll("[data-i18n]")) {
     const key = el.dataset.i18n;
     PAGE_EN[key] ??= el.textContent;
-    el.textContent = U.page?.[key] ?? PAGE_EN[key];
+    el.textContent = (state.health?.public_demo && U.demoPage[key]) || (U.page?.[key] ?? PAGE_EN[key]);
   }
   for (const b of document.querySelectorAll("#ui-lang button")) b.setAttribute("aria-pressed", String(b.dataset.lang === state.ui));
   try { localStorage.setItem("scamurai-lang", state.ui); } catch { /* storage blocked */ }
   if (state.health) showHealth(state.health);
+  if (state.examples) loadExamples();
 }
 
 function firstUiLang() {
@@ -220,6 +249,7 @@ function firstUiLang() {
   return (navigator.language || "").toLowerCase().startsWith("hi") ? "hi" : "en";
 }
 
+const errorText = (e) => (e && (U.errors[e.code] || e.message)) || U.wrong;
 const checkLabel = (c) => (state.ui === "hi" && c.label_hi) || c.label;
 const chipLabel = (label) => U.chips[label] || label;
 function checkMeta(c) {
@@ -229,7 +259,7 @@ function checkMeta(c) {
 }
 
 // ------------------------------------------------------------------ state
-const state = { file: null, imageUrl: null, exampleId: null, health: null, controller: null, lastForm: null, busy: false, flipFit: null, ui: "en", preview: null, mood: "idle" };
+const state = { file: null, imageUrl: null, exampleId: null, health: null, controller: null, lastForm: null, busy: false, flipFit: null, ui: "en", preview: null, mood: "idle", examples: null };
 let scene = null;
 
 // The 3D scene follows the check: calm at rest, fast while searching, then the verdict's colour and shape.
@@ -325,6 +355,7 @@ async function loadHealth() {
     if (res.status === 401) { askToSignIn(); return false; }
     if (!res.ok) return true;
     state.health = await res.json();
+    if (state.health.public_demo) setUiLang(state.ui); // the demo describes itself differently
     showHealth(state.health);
   } catch { /* health is informational */ }
   return true;
@@ -335,7 +366,7 @@ function showHealth(j) {
   const status = $("#status");
   status.replaceChildren(h("span", { class: `pill ${live ? "live" : "replay"}` }, h("span", { class: "dot" }), live ? U.live : U.replay));
   if (live && Number.isFinite(j.serpapi?.credits_left)) status.append(h("span", { class: "pill" }, U.left(j.serpapi.credits_left)));
-  const text = !live ? U.replayText : !j.serpapi?.configured ? U.noKey : "";
+  const text = j.public_demo ? U.demoText : !live ? U.replayText : !j.serpapi?.configured ? U.noKey : "";
   $("#mode-banner").textContent = text;
   $("#mode-banner").hidden = !text;
   $("#sign-out").hidden = !j.signed_in;
@@ -345,20 +376,25 @@ function showHealth(j) {
 // copy exists only to make the loop seamless, so it is hidden from assistive tech and the tab order.
 async function loadExamples() {
   try {
-    const list = await (await fetch("/api/examples")).json();
+    state.examples ??= await (await fetch("/api/examples")).json();
+    const list = state.examples;
     const track = h("div", { class: "marquee-track" },
       list.map((ex) => exampleCard(ex, false)), list.map((ex) => exampleCard(ex, true)));
     $("#examples").replaceChildren(track);
   } catch { /* optional */ }
 }
 
+const EXAMPLES_HI = { electricity_hi: "बिजली बिल का SMS (हिंदी)", customer_care_amazon: "कस्टमर केयर नंबर", nike_deal: "हद से सस्ता ऑफ़र", job_offer_fee: "फ़ीस माँगता जॉब ऑफ़र",
+  sbi_alert_genuine: "असली बैंक अलर्ट", ambiguous_hello: "अधूरा-सा मैसेज", digital_arrest_hinglish: "“डिजिटल अरेस्ट” की धमकी", kyc_sbi_link: "बैंक KYC लिंक", task_scam: "पार्ट-टाइम “टास्क” जॉब" };
+
 function exampleCard(ex, clone) {
-  const [ic, kind] = ex.kind === "screenshot" ? ["image", "Screenshot"] : ex.image_url ? ["tag", "Product photo"] : ["message", "Message"];
-  const snippet = ex.text ? ex.text.replace(/\s+/g, " ") : "A Hindi SMS screenshot, read by an AI vision model.";
+  const hi = state.ui === "hi";
+  const [ic, kind] = ex.kind === "screenshot" ? ["image", hi ? "स्क्रीनशॉट" : "Screenshot"] : ex.image_url ? ["tag", hi ? "प्रोडक्ट फ़ोटो" : "Product photo"] : ["message", hi ? "मैसेज" : "Message"];
+  const snippet = ex.text ? ex.text.replace(/\s+/g, " ") : hi ? "हिंदी SMS का स्क्रीनशॉट, जिसे AI पढ़ता है।" : "A Hindi SMS screenshot, read by an AI vision model.";
   const thumb = ex.image_url || ex.image;
   return h("button", { class: "ex-card", type: "button", onclick: () => useExample(ex), "aria-hidden": clone ? "true" : null, tabindex: clone ? "-1" : null },
     h("span", { class: "ex-top" }, h("span", { class: "ex-ic" }, icon(ic)), kind),
-    h("span", { class: "ex-title", text: ex.title }),
+    h("span", { class: "ex-title", text: (hi && EXAMPLES_HI[ex.id]) || ex.title }),
     h("span", { class: "ex-snippet", text: snippet }),
     thumb ? h("img", { class: "ex-thumb", src: thumb, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null);
 }
@@ -673,6 +709,23 @@ async function openMask() {
   canvas.onpointermove = (e) => { if (start) draw(box(e)); };
   canvas.onpointerup = (e) => { if (!start) return; const b = box(e); start = null; if (b[2] > 3 && b[3] > 3) boxes.push(b); draw(); };
   canvas.onpointercancel = () => { start = null; draw(); };
+  // Keyboard: arrows move an outline, Shift+arrows resize it, Enter or Space blacks it out.
+  const cursor = [canvas.width * 0.1, canvas.height * 0.1, canvas.width * 0.3, canvas.height * 0.06];
+  const outline = () => { draw(); ctx.lineWidth = Math.max(2, canvas.width / 200); ctx.strokeStyle = "#d93a1f"; ctx.strokeRect(...cursor); };
+  canvas.onkeydown = (e) => {
+    const step = Math.max(4, canvas.width * 0.02);
+    const move = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (move) {
+      const at = e.shiftKey ? 2 : 0;
+      cursor[at] = Math.max(at ? step : 0, Math.min(canvas.width - (at ? cursor[0] : cursor[2]), cursor[at] + move[0]));
+      cursor[at + 1] = Math.max(at ? step : 0, Math.min(canvas.height - (at ? cursor[1] : cursor[3]), cursor[at + 1] + move[1]));
+    } else if (e.key === "Enter" || e.key === " ") boxes.push([...cursor]);
+    else return;
+    e.preventDefault();
+    outline();
+  };
+  canvas.onfocus = () => { if (canvas.matches(":focus-visible")) outline(); };
+  canvas.onblur = () => draw();
   $("#mask-undo").onclick = () => { boxes.pop(); draw(); };
   $("#mask-cancel").onclick = () => $("#mask").close();
   $("#mask-done").onclick = () => {
@@ -740,6 +793,7 @@ async function vanish() {
   if (REDUCED || !ta.value.trim() || !canvas.getContext) return;
   const w = ta.clientWidth;
   const ht = ta.clientHeight;
+  if (!w || !ht) return; // not on screen: nothing to dissolve
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(ht * dpr);
@@ -891,7 +945,7 @@ async function run(fd, retried = false) {
     if (res.status === 401) return askToSignIn();
     const j = await res.json().catch(() => ({}));
     show("view-home");
-    return formError(j.error?.message || U.wrong);
+    return formError(errorText(j.error));
   }
 
   let weighAdded = false;
@@ -927,7 +981,7 @@ async function run(fd, retried = false) {
         renderReport(ev.report); break;
       case "error":
         finished = true;
-        renderError(U.unfinished, ev.message || U.retryText, ev.retryable); break;
+        renderError(U.unfinished, U.errors[ev.code] || ev.message || U.retryText, ev.retryable); break;
     }
   };
 
@@ -967,7 +1021,7 @@ function waitTip() {
   let i = Math.floor(Math.random() * U.tips.length);
   const box = h("div", { class: "card wait-tip" }, h("span", { class: "kicker", text: U.tipHead }), h("p", { text: U.tips[i] }));
   const timer = setInterval(() => {
-    if (!box.isConnected) return clearInterval(timer);
+    if (!box.isConnected || $("#view-run").hidden) return clearInterval(timer);
     i = (i + 1) % U.tips.length;
     box.lastChild.replaceWith(h("p", { text: U.tips[i] }));
   }, 4500);
@@ -1115,7 +1169,7 @@ function langSwitch(r) {
 
 function renderReport(r) {
   if (location.hash !== `#r=${r.id}`) history.replaceState(null, "", `#r=${r.id}`);
-  const t = { ...(T[r.language] || T.en), sev: SEVERITY[r.language] || SEVERITY.en };
+  const t = { ...T.en, ...(T[r.language] || {}), sev: SEVERITY[r.language] || SEVERITY.en };
   const ev = Object.fromEntries((r.evidence || []).map((e) => [e.id, e]));
   const view = $("#view-report");
   view.lang = r.language === "hi" ? "hi" : r.language === "hinglish" ? "hi-Latn" : "en"; // right voice for screen readers
@@ -1128,12 +1182,12 @@ function renderReport(r) {
       gauge(r.score, t.points),
       h("div", {},
         h("div", { class: "verdict-kicker" }, icon(VERDICT_ICON[r.level]), h("span", { text: r.level_subtitle })),
-        h("h2", { text: r.level_title }))),
+        h("h2", { text: r.level_title, tabindex: "-1" }))),
     textGenerate(r.headline, "headline"),
     h("div", { class: "confidence" },
       h("span", {}, `${t.confidence}: `, h("span", { class: "conf-badge", text: t.conf[r.confidence] || r.confidence })),
       h("span", { text: r.confidence_reason }),
-      r.mode === "replay" ? h("span", { class: "mode-note", text: `Recorded evidence${r.recorded_at ? " · " + r.recorded_at.slice(0, 10) : ""}` }) : null));
+      r.mode === "replay" ? h("span", { class: "mode-note", text: `${t.recorded}${r.recorded_at ? " · " + r.recorded_at.slice(0, 10) : ""}` }) : null));
 
   const todo = reveal(h("section", { class: "section" }, h("h3", { text: t.now }),
     h("div", { class: "card todo" }, h("ol", {}, r.recommendations.map((rec) =>
@@ -1155,19 +1209,19 @@ function renderReport(r) {
   const decided = reveal(h("section", { class: "section" }, h("details", { class: "card decided" },
     h("summary", {}, icon("chevron"), t.how),
     h("div", { class: "decided-body" },
-      h("p", {}, "Scamurai adds up independent pieces of evidence. Each has a fixed weight (w) and a confidence (c) based on how strong its sources are. Confirming one item, such as a real helpline, never lowers the weight of another. The AI only reads the message; it never sets the score."),
+      h("p", { text: t.howText }),
       h("div", { class: "formula-term" },
         h("div", { class: "term-bar" }, h("i"), h("i"), h("i"), h("span", { text: "scamurai · risk engine" })),
         h("div", { class: "formula", text: `trust  = 1 − Π(1 − w·c)   over confirmations of the same item\nrisk   = w · c · (1 − 0.75 · trust)\npoints = 100 · (1 − Π(1 − risk)) = ${r.score}` })),
       h("div", { class: "table-wrap" }, h("table", {},
-        h("thead", {}, h("tr", {}, h("th", { text: "Signal" }), h("th", { class: "num", text: "w" }), h("th", { class: "num", text: "c" }), h("th", { class: "num", text: "w·c" }))),
+        h("thead", {}, h("tr", {}, h("th", { text: t.signal }), h("th", { class: "num", text: "w" }), h("th", { class: "num", text: "c" }), h("th", { class: "num", text: "w·c" }))),
         h("tbody", {}, r.flags.map((f) => h("tr", {},
           h("td", {}, h("span", { class: "code", text: f.code }), f.title),
           h("td", { class: "num", text: f.weight.toFixed(2) }), h("td", { class: "num", text: f.confidence.toFixed(2) }),
           h("td", { class: "num", text: (f.polarity === "trust" ? "−" : "+") + f.contribution.toFixed(2) })))))),
-      h("p", {}, `Risk points: ${r.score}/100. This is a weighted total of evidence, not a probability. High risk needs 65+ points and at least one strong web or identity signal.`),
+      h("p", { text: t.total(r.score) }),
       (r.caps_applied || []).map((c) => h("p", { text: CAPS[c] || c })),
-      h("p", { class: "mode-note", text: `Searches: ${r.stats.searches_run} (${r.stats.cache_hits} from cache, ${r.stats.credits_spent} live) · reading: ${r.stats.llm_model || r.stats.extraction} · ${Math.round(r.stats.latency_ms / 100) / 10}s` })))));
+      h("p", { class: "mode-note", text: t.stats(r.stats) })))));
 
   const read = r.claims_summary.length ? reveal(h("section", { class: "section" }, h("details", { class: "card decided" },
     h("summary", {}, icon("chevron"), t.read),
@@ -1183,10 +1237,10 @@ function renderReport(r) {
   const stored = state.health?.stores_reports !== false;
   const actions = reveal(h("div", { class: "report-actions" }, again, copyBtn, stored ? deleteButton(r, t) : null));
 
-  const llmDown = r.stats.extraction !== "llm" && (r.notes || []).some((n) => n.startsWith("llm:"));
-  const notice = llmDown ? h("p", { class: "notice", text: r.mode === "replay"
-    ? "Replay mode only has the recorded examples, so this message was read with basic rules and couldn't be searched."
-    : "The AI reader was busy, so Scamurai read this with basic rules. If you uploaded a screenshot, paste its text for a fuller check." }) : null;
+  const rulesOnly = r.stats.extraction !== "llm";
+  const llmDown = rulesOnly && (r.notes || []).some((n) => n.startsWith("llm:"));
+  const notice = r.mode === "replay" && rulesOnly ? h("p", { class: "notice", text: t.basicOnly })
+    : llmDown ? h("p", { class: "notice", text: t.busyAi }) : null;
   if (notice) verdict.append(notice);
   const urgentFirst = r.level === "HIGH_RISK" || r.level === "SUSPICIOUS";
   const tools = langSwitch(r);
@@ -1195,6 +1249,7 @@ function renderReport(r) {
   show("view-report");
   setMood(r.level);
   observeReveals(view);
+  if (!QUIET) $(".verdict h2", view).focus({ preventScroll: true }); // screen readers and keyboards continue from the verdict
 }
 
 // Votes are how wrong verdicts get noticed. They carry the verdict, never the message.
@@ -1220,8 +1275,8 @@ function deleteButton(r, t) {
     if (!armed) { armed = true; btn.textContent = t.sure; btn.classList.add("danger"); return; }
     try {
       const res = await fetch(`/api/investigations/${r.id}`, { method: "DELETE" });
-      if (!res.ok && res.status !== 404) return;
-    } catch { return; }
+      if (!res.ok && res.status !== 404) throw new Error();
+    } catch { btn.textContent = U.wrong; armed = false; return; }
     clearForm();
     history.replaceState(null, "", "/");
     $("#view-report").replaceChildren();
@@ -1237,7 +1292,7 @@ function flagCard(f, ev, t) {
   const others = items.filter((e) => !products.includes(e));
   const list = h("div", { hidden: true },
     products.length ? h("ul", { class: "products" }, products.map(productCard)) : null,
-    others.length ? h("ul", { class: "evidence" }, others.map(evidenceItem)) : null);
+    others.length ? h("ul", { class: "evidence" }, others.map((e) => evidenceItem(e, t))) : null);
   const toggle = h("button", { class: "toggle", type: "button", "aria-expanded": "false" }, icon("chevron"), t.sources(items.length));
   toggle.addEventListener("click", () => {
     list.hidden = !list.hidden;
@@ -1260,17 +1315,17 @@ function productCard(e) {
     : h("div", { class: "product", title: e.title }, body));
 }
 
-function evidenceItem(e) {
+function evidenceItem(e, t = T.en) {
   if (e.kind === "message_span") {
-    return h("li", { class: "ev quote" }, h("div", { class: "ev-top" }, h("span", { class: "src message", text: SOURCE.message })),
+    return h("li", { class: "ev quote" }, h("div", { class: "ev-top" }, h("span", { class: "src message", text: t.fromMessage })),
       h("div", { class: "ev-title", text: `“${e.title}”` }));
   }
   if (e.kind === "search") { // cited by "not found" findings: let the reader re-run the exact search
     return h("li", { class: "ev" },
-      h("div", { class: "ev-top" }, h("span", { class: "src search", text: "Search Scamurai ran" }),
+      h("div", { class: "ev-top" }, h("span", { class: "src search", text: t.ran }),
         h("span", { class: "ev-site", text: (ENGINES[e.engine] || ["Google Search"])[0] })),
       h("a", { class: "ev-title mono", href: e.url, target: "_blank", rel: "noopener noreferrer nofollow" }, e.title, icon("external")),
-      h("p", { class: "ev-snippet", text: "Open it to run the same search on Google and check for yourself." }));
+      h("p", { class: "ev-snippet", text: t.rerun }));
   }
   const site = e.data?.source || e.domain || "";
   const date = e.published_at ? new Date(e.published_at).toLocaleDateString("en-IN", { year: "numeric", month: "short", day: "numeric" }) : "";
@@ -1281,7 +1336,7 @@ function evidenceItem(e) {
     : e.kind === "job" ? [e.data?.company, e.data?.location, e.data?.via].filter(Boolean).join(" · ")
     : e.snippet;
   return h("li", { class: "ev" },
-    h("div", { class: "ev-top" }, h("span", { class: `src ${e.source_class}`, text: SOURCE[e.source_class] || "Web" }),
+    h("div", { class: "ev-top" }, h("span", { class: `src ${e.source_class}`, text: (t.src || SOURCE)[e.source_class] || "Web" }),
       h("span", { class: "ev-site", text: [site, date].filter(Boolean).join(" · ") })),
     title, extra ? h("p", { class: "ev-snippet", text: extra }) : null);
 }
@@ -1297,6 +1352,7 @@ function summaryText(r, ev) {
     lines.push(`• ${f.title}${src ? ` (${src.data?.source || src.domain})` : ""}`);
   }
   if (r.recommendations.length) { lines.push(""); for (const rec of r.recommendations.slice(0, 4)) lines.push(`→ ${rec.text}`); }
-  lines.push("", "Checked with Scamurai against live web evidence.");
+  const end = { ...T.en, ...(T[r.language] || {}) }.copyEnd;
+  lines.push("", r.mode !== "replay" ? end.live : r.stats.extraction === "llm" ? end.replay : end.rules);
   return lines.join("\n");
 }

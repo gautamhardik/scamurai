@@ -106,8 +106,12 @@ def build_report(
     elif level == "LOW_RISK":
         strong_trust = [s for s in signals if s.polarity == "trust" and s.contribution >= 0.5]
         if strong_trust:
-            confirmed_by = strong_trust[0].facts.get("official") or (official.domains[0] if official else "")
-            headline = fmt(HEADLINES[lang]["LOW_RISK:trust"], {"official": confirmed_by})
+            facts = strong_trust[0].facts
+            confirmed_by = facts.get("official") or (official.domains[0] if official else "")
+            if strong_trust[0].id == "phone_on_official_site":
+                headline = fmt(HEADLINES[lang]["LOW_RISK:phone"], {"item": facts.get("phone"), "official": confirmed_by})
+            else:
+                headline = fmt(HEADLINES[lang]["LOW_RISK:link"], {"item": confirmed_by})
         else:
             headline = HEADLINES[lang]["LOW_RISK"]
     else:
@@ -119,7 +123,8 @@ def build_report(
     planned = sum(1 for c in checks if c.status != "skipped_budget")
     n_sources = independent_sources(signals, book,
                                     "trust" if level == "LOW_RISK" or "partly_confirmed" in evaluation.caps else "risk")
-    confidence_reason = (fmt(UI[lang]["confidence"], {"done": done, "planned": planned, "n": n_sources})
+    counted = "confidence" if n_sources else "confidence_checks"  # "0 independent sources" reads as a fault
+    confidence_reason = (fmt(UI[lang][counted], {"done": done, "planned": planned, "n": n_sources})
                          if planned else UI[lang]["confidence_list" if level == "LOW_RISK" else "confidence_none"])
     if level == "UNVERIFIED" and not verifiable_entities(graph):
         confidence_reason = UI[lang]["confidence_nothing"]
@@ -132,6 +137,8 @@ def build_report(
     evidence = [book.items[i] for i in sorted(referenced, key=lambda x: int(x[1:])) if i in book.items]
 
     title, subtitle = LEVELS[lang][level]
+    if level == "HIGH_RISK" and not n_sources:  # nothing on the web backs it: don't say it does
+        subtitle = UI[lang]["high_risk_unsourced"]
     return RiskReport(
         id=investigation_id,
         created_at=datetime.now().astimezone(),
@@ -207,14 +214,18 @@ def recommendations(level: str, graph: ClaimGraph, signals: list[Signal], offici
         out.append("digital_arrest")
     if level == "HIGH_RISK":
         out += ["report", "already_paid"]
-    facts = {"org": official.name if official else "", "official": official.domains[0] if official else ""}
+    # Name the same official site the flags name, when an organisation has more than one.
+    site = official.domains[0] if official else ""
+    site = next((s.facts["official"] for s in signals if s.id in CONFIRMING and official
+                 and s.facts.get("official") in official.domains), site)
+    facts = {"org": official.name if official else "", "official": site}
     recs = []
     for i, rid in enumerate(dict.fromkeys(out)):
         link = None
         if rid == "report":
             link = "https://cybercrime.gov.in"
         elif rid == "official_channel" and official:
-            link = f"https://{official.domains[0]}"
+            link = f"https://{site}"
         recs.append(Recommendation(id=rid, text=fmt(RECS[rid][lang], facts), priority=i + 1, link=link))
     return recs
 

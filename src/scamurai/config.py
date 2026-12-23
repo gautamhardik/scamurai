@@ -7,7 +7,7 @@ from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -24,7 +24,8 @@ TEXT_MODELS = list(VISION_MODELS)
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore",
+                                      populate_by_name=True)
 
     serpapi_api_key: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None
@@ -72,7 +73,13 @@ class Settings(BaseSettings):
 
     # Web
     scamurai_host: str = "127.0.0.1"
-    scamurai_port: int = 8000
+    # Hosting platforms choose the port and announce it as PORT.
+    scamurai_port: int = Field(default=8000, validation_alias=AliasChoices("SCAMURAI_PORT", "PORT"))
+    # An open demo for everyone: recorded examples only (needs SCAMURAI_MODE=replay). Saves nothing about visitors.
+    scamurai_public_demo: bool = False
+    # Header in which the hosting platform puts the visitor's address, e.g. "x-vercel-forwarded-for". Only set one
+    # that the platform always overwrites, otherwise visitors can fake it.
+    scamurai_client_ip_header: str = ""
     scamurai_access_token: SecretStr | None = None
     # Extra Host names to serve besides 127.0.0.1/localhost (comma-separated), e.g. when deployed.
     scamurai_allowed_hosts: str = ""
@@ -84,6 +91,12 @@ class Settings(BaseSettings):
     scamurai_max_concurrent_investigations: int = 2
     scamurai_max_queued_investigations: int = 20
     scamurai_log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    @model_validator(mode="after")
+    def _demo_saves_nothing(self) -> Settings:
+        if self.scamurai_public_demo:  # visitors aren't signed in, so nobody could own a saved report
+            self.scamurai_store_reports = False
+        return self
 
     @property
     def db_path(self) -> Path:
@@ -121,6 +134,11 @@ def startup_problem(settings: Settings, has_tokens: bool) -> str | None:
     extra = [h.strip() for h in settings.scamurai_allowed_hosts.split(",") if h.strip()]
     public = not local_bind or not all(is_loopback(h) for h in extra)
     demo_here = settings.scamurai_mode == "replay" and local_bind
+    if settings.scamurai_public_demo:
+        if settings.scamurai_mode != "replay":
+            return ("SCAMURAI_PUBLIC_DEMO opens the server to everyone, so it only works with recorded examples. "
+                    "Set SCAMURAI_MODE=replay as well.")
+        return None
     if public and not demo_here and not shared and not has_tokens:
         return ("Refusing to start: this server is reachable by other people (public host or address) and has no "
                 "access control. Create a user with `scamurai token create NAME`, or set SCAMURAI_ACCESS_TOKEN.")

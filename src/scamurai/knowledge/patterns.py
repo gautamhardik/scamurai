@@ -477,8 +477,14 @@ def asks_something(text: str) -> bool:
     return any(_first(_ASK, sentence) for sentence in _sentences(fold(clean(text))))
 
 
-def _sentences(text: str) -> list[str]:
-    return [s.strip() for s in _SENTENCE_SPLIT.split(text) if s and s.strip()]
+@lru_cache(maxsize=16)  # several rules walk the same message
+def _sentences(text: str) -> tuple[str, ...]:
+    # A repeated sentence says nothing new, and a run of bare punctuation or digits' separators says nothing at all.
+    return tuple(dict.fromkeys(s.strip() for s in _SENTENCE_SPLIT.split(text) if s and re.search(r"\w", s)))
+
+
+def _first_at(sentence: str, needle: str) -> re.Match[str] | None:
+    return re.search(re.escape(needle), sentence)
 
 
 def _clip(text: str, n: int = 180) -> str:
@@ -577,8 +583,139 @@ def _remote_access(text: str, sentence: str) -> re.Match[str] | None:
     return remote
 
 
+# --------------------------------------------------------------------------- whole-message stories
+# Scams whose giveaway is a combination spread over several sentences. Each needs all of its parts.
+# Bounded and anchored at the start of a number, so a long run of digits and commas is scanned once.
+_MONEY = (r"(?:(?:₹|\brs\.?|\binr)\s*\d[\d,]{0,14}|(?<![\d,.])\d[\d,]{0,14}\s*(?:/-|rs\b|rupees?\b|rupay\w*|रुपये|रुपए|रु\b)|"
+          r"(?<![\d,.])\d[\d,.]{0,14}\s*(?:lakh|lac|crore|लाख|करोड़))")
+_ANY_MONEY = re.compile(_MONEY + r"|\b(?:money|paise|paisa|amount|cash)\b|पैसे|पैसा|रकम", re.IGNORECASE)
+_TASK_WORK = re.compile(r"\b(?:likes?|liking|ratings?|rate|reviews?|reviewing|subscrib\w*|follow\w*|tasks?|typing|screenshots?)\b|"
+                        r"लाइक|रेटिंग|रिव्यू|सब्सक्राइब|टास्क", re.IGNORECASE)
+_PIECE = r"(?:like|rating|review|video|subscribe|follow|task|screenshot|post|लाइक|रेटिंग|रिव्यू|वीडियो|टास्क)"
+_PER_PIECE = re.compile(rf"{_MONEY}\s*(?:per|for (?:each|every|one|a)|each|/|har|प्रति)\s*(?:\w+\s+)?{_PIECE}|"
+                        rf"(?:\b(?:per|each|every|har)\b|हर|प्रति)\s*(?:\w+\s+)?{_PIECE}[^.!?।\n]{{0,30}}?{_MONEY}", re.IGNORECASE)
+_DAILY_PAY = re.compile(
+    rf"(?:\b(?:earn\w*|make|get|paid|income|kama\w*)\b|कमा\w*)[^.!?।\n]{{0,30}}?{_MONEY}[^.!?।\n]{{0,20}}?"
+    r"(?:\b(?:daily|per day|a day|every day|roz|rozana)\b|रोज़?|प्रतिदिन)|"
+    rf"(?:\b(?:daily|per day|roz|rozana)\b|रोज़|प्रतिदिन)[^.!?।\n]{{0,20}}?(?:{_MONEY}|\b\d{{3,}}(?:\s*-\s*\d{{3,}})?)"
+    r"[^.!?।\n]{0,20}?(?:\b(?:earn\w*|kama\w*|income|milega|milenge)\b|कमा|मिलेंगे)|"
+    rf"(?:{_MONEY}|\b\d{{3,}}\b)\s*(?:daily|per day|a day|roz)\b", re.IGNORECASE)
+_BONUS_PER_TASK = re.compile(rf"{_MONEY}\s*(?:bonus|reward)?[^.!?।\n]{{0,20}}?\b(?:first|each|every) task\b", re.IGNORECASE)
+
+_PRIZE = re.compile(
+    r"\b(?:lottery|lucky ?draw|kbc|jackpot|lucky winner|you(?:'ve| have)? won|you are (?:the |a )?winner)\b|"
+    r"\b(?:aap|aapne|aapka|apka|apne)\b[^.!?।\n]{0,50}\bje?et\w*|लॉटरी|लकी ड्रॉ|इनाम जीत|आप\S*[^।\n]{0,40}जीत", re.IGNORECASE)
+_REACH = re.compile(r"\b(?:call|whats ?app|contact|message|msg|dial|sms)\b|कॉल|संपर्क|व्हाट्सएप|मैसेज करें", re.IGNORECASE)
+_MOBILE = re.compile(r"(?<!\d)(?:\+?91[ -]?)?[6-9]\d{4}[ -]?\d{5}(?!\d)")
+
+_EMERGENCY = re.compile(
+    r"\b(?:accident|hospital|icu|operation|surgery|emergency|arrested|police (?:station|custody|ne pakad)|stranded|"
+    r"(?:lost|broke|broken|damaged) (?:my )?(?:phone|mobile|wallet)|(?:phone|mobile) (?:\w+ )?(?:kho|toot|chori|kharab|lost|stolen|broke))\b|"
+    r"एक्सीडेंट|दुर्घटना|अस्पताल|ऑपरेशन|गिरफ्तार|पुलिस स्टेशन|फ़?ोन (?:खो|टूट|चोरी|खराब)", re.IGNORECASE)
+_MONEY_PLEA = re.compile(
+    r"\b(?:send|transfer|pay|need\w*|g ?pay|phone ?pe|paytm|bhej\w*|chahiye|maang\w*|jama|de do|kar do)\b|भेज|चाहिए|जमा|मांग",
+    re.IGNORECASE)
+# What a real relative in trouble has no reason to say.
+_CUT_OFF_FROM_CHECKING = re.compile(
+    r"\b(?:do ?n[o']?t|never) (?:call|phone|ring)\b|\b(?:can'?t|cannot|can not|unable to) (?:talk|call|speak|take calls)\b|"
+    r"\b(?:call|phone) (?:mat|na|nahi)\b|\bmat (?:call|phone)\b|(?:फ़?ोन|कॉल) (?:मत|न|ना|नहीं)|\b(?:do ?n[o']?t|never) tell\b|"
+    r"\b(?:kisi ko|papa ko|mummy ko|ghar pe) (?:mat|na) (?:batana|bata\w*)\b|किसी को (?:मत|न) बता|"
+    r"\b(?:new|temporary|friend'?s?|other) (?:phone )?number\b|\b(?:naya|nayaa|dost ka|doosra|dusra) number\b|"
+    r"\b(?:is|this) number (?:pe|par|p)\b|\b(?:to|on) this (?:new )?number\b|नय[ाे] नंबर|दोस्त का नंबर|इस नंबर", re.IGNORECASE)
+
+_SENT_IN_ERROR = re.compile(
+    r"(?:\b(?:by mistake|mistakenly|accidentally|wrongly|galti se|galat(?:i)? se)\b|गलती से)", re.IGNORECASE)
+_I_SENT = re.compile(r"\b(?:i|maine|meine|mene|mujh ?se|humse)\b|\b(?:sent|transferred) (?:\w+ ){0,3}to you\b|मैंने|मुझसे|हमसे",
+                     re.IGNORECASE)
+_GIVE_BACK = re.compile(
+    r"\b(?:return (?:it|the|my|that)|send (?:it |that |the money |my money )?back|refund (?:it|me|my)|pay (?:it |me )?back|"
+    r"wapas (?:kar|bhej|de)\w*|(?:bhej|de|kar) ?do wapas|accept (?:the |my |this )?(?:collect )?request|request accept)\b|"
+    r"वापस (?:कर|भेज|दे|लौटा)|लौटा ?(?:दें|दो|दीजिए)|रिक्वेस्ट (?:स्वीकार|एक्सेप्ट)", re.IGNORECASE)
+
+_PROPERTY = re.compile(r"\b(?:flat|room|house|pg|rent|apartment|\dbhk|bhk|property)\b|किराय\w*|फ्लैट|कमरा|मकान", re.IGNORECASE)
+_PAY_WORD = r"(?:pay|paid|send|transfer|deposit|token|advance|g ?pay|bhej\w*|jama|भेज|जमा|डिपॉजिट|टोकन|एडवांस)"
+_SEE_WORD = r"(?:visit\w*|viewing|see(?:ing)? the|dekh\w*|dikha\w*|देख\w*|दिखा\w*|विज़िट)"
+_PAY_BEFORE_SEEING = re.compile(
+    rf"\b{_PAY_WORD}[^.!?।\n]{{0,60}}?\b(?:before|to) (?:you (?:can )?)?(?:visit\w*|view\w*|see)\b|"
+    rf"{_SEE_WORD}[^.!?।\n]{{0,40}}?\b(?:only )?after (?:the )?(?:payment|paying|deposit|token|advance)\b|"
+    rf"{_SEE_WORD}[^!?।\n]{{0,60}}?(?:pehle|पहले)[^.!?।\n]{{0,30}}?{_PAY_WORD}|"
+    rf"(?:pehle|पहले)[^.!?।\n]{{0,30}}?{_PAY_WORD}[^!?।\n]{{0,60}}?{_SEE_WORD}|"
+    r"\bgate ?pass\b|गेट पास", re.IGNORECASE)
+
+_PUT_IN = re.compile(r"\b(?:invest\w*|deposit|put|pay|laga(?:o|ye\w*|iye|kar|yein|ein)?|nivesh)\b|लगा\w*|निवेश|जमा", re.IGNORECASE)
+_GET_OUT = re.compile(r"\b(?:get|receive|earn\w*|return\w*|becomes?|pao|paao|paa?ye\w*|kama\w*|milega|milenge|wapas)\b|"
+                      r"पाएं|पाओ|पायें|मिलेंगे|मिलेगा|कमा\w*|वापस", re.IGNORECASE)
+# A sum with its currency, or a bare one right before "lagao"/"invest".
+_FIGURE = re.compile(r"(?:₹|\brs\.?|\binr)\s*(\d[\d,]{0,14})|(?<![\d,.])(\d[\d,]{0,14})\s*"
+                     r"(?:/-|rs\b|rupees?\b|rupaye|rupay\b|रुपये|रुपए|(?=(?:laga\w*|invest\w*|लगा)\b))", re.IGNORECASE)
+_SOON = re.compile(r"\b\d+\s*(?:days?|din|hours?|hrs?|ghante|weeks?|hafte|months?|mahine)\b|\d+\s*(?:दिन|घंटे|घंटों|हफ्ते|महीने)",
+                   re.IGNORECASE)
+_DEPOSIT_SUM = re.compile(r"(?<![\d,.])\d{3,6}\s*(?:advance|token|deposit|booking|एडवांस|टोकन)", re.IGNORECASE)
+_WARNING_TALK = re.compile(r"\bbeware\b|\bscam alert\b|\bfraud alert\b|\bsafety (?:tip|advice)\b|सावधान|झांसे", re.IGNORECASE)
+
+
+def _multiplied(sentence: str) -> bool:
+    """"Put in 5000, get 25,000 in 7 days": half as much again or more, within months."""
+    figures = [(m.start(), int((m.group(1) or m.group(2)).replace(",", "") or 0)) for m in _FIGURE.finditer(sentence)][:8]
+    if len(figures) < 2 or not _SOON.search(sentence):
+        return False
+    (_, put), (_, got) = figures[0], figures[1]
+    return put > 0 and got >= put * 1.5 and bool(_PUT_IN.search(sentence)) and bool(_GET_OUT.search(sentence))
+
+
+def _stories(text: str) -> list[tuple[str, str, re.Match[str]]]:
+    """(signal, detail, the passage that shows it) for each story the whole message tells."""
+    if _WARNING_TALK.search(text) or _REPORTED.search(text):
+        return []
+    out: list[tuple[str, str, re.Match[str]]] = []
+    task = _PER_PIECE.search(text)
+    if not task and _TASK_WORK.search(text):
+        task = _DAILY_PAY.search(text) or _BONUS_PER_TASK.search(text)
+    if task and _TASK_WORK.search(text):
+        out.append(("too_good_to_be_true", "task", task))
+    prize = _PRIZE.search(text)
+    if prize and _ANY_MONEY.search(text) and _REACH.search(text) and (
+            _MOBILE.search(text) or re.search(r"whats ?app|व्हाट्सएप", text, re.IGNORECASE)):
+        out.append(("prize_contact", "", prize))
+    emergency, cut_off = _EMERGENCY.search(text), _CUT_OFF_FROM_CHECKING.search(text)
+    if emergency and cut_off and _ANY_MONEY.search(text + " ") and _MONEY_PLEA.search(text):
+        out.append(("emergency_money", "", cut_off))
+    elif emergency and cut_off and _MONEY_PLEA.search(text) and re.search(r"\b\d{3,}\b", text):
+        out.append(("emergency_money", "", cut_off))
+    back = _GIVE_BACK.search(text)
+    if back and _SENT_IN_ERROR.search(text) and _I_SENT.search(text) and (
+            _ANY_MONEY.search(text) or re.search(r"\b\d{3,}\b", text)):
+        out.append(("return_money_request", "", back))
+    early = _PAY_BEFORE_SEEING.search(text)
+    if early and _PROPERTY.search(text) and (_ANY_MONEY.search(text) or _DEPOSIT_SUM.search(text)) and not re.search(
+            r"\b(?:no|without|never) (?:\w+ )?(?:deposit|advance|token|payment)\b", text, re.IGNORECASE):
+        out.append(("upfront_fee", "rental", early))
+    return out
+
+
+# "maine pay kar diya", "recharge of Rs 299 successful": money already moved, nothing asked.
+_PAID_ALREADY = re.compile(r"\s*(?:pay )?(?:kar|कर)\s*(?:diya|di|diye|liya|chuka|chuki|दिया|दी|दिए|लिया|चुका)(?!\w)|"
+                           r"\s*(?:ho (?:gaya|chuka)|हो (?:गया|चुका))", re.IGNORECASE)
+_MOVED = re.compile(r"[^.!?।]{0,40}?\b(?:successful(?:ly)?|received|credited|completed)\b", re.IGNORECASE)
+
+
+def _payment_asked(sentence: str) -> re.Match[str] | None:
+    for m in _PAYMENT.finditer(sentence):
+        rest = sentence[m.end():]
+        done = _PAID_ALREADY.match(rest) or (m.group(0).lower() in ("recharge", "transfer", "make a payment", "payment link")
+                                             and _MOVED.match(rest))
+        if not done and not _negated(sentence, m):
+            return m
+    return None
+
+
 def detect_message_patterns(text: str) -> list[PatternHit]:
     """Deterministic message-level warning signs, each with the passage that triggered it."""
+    return list(_detect(text))
+
+
+@lru_cache(maxsize=32)  # several stages ask about the same message
+def _detect(text: str) -> tuple[PatternHit, ...]:
     hits: list[PatternHit] = []
     seen: set[str] = set()
     shown = clean(text)
@@ -595,6 +732,13 @@ def detect_message_patterns(text: str) -> list[PatternHit]:
             quote = quote[: len(quote) - len(core)] + shown[at: at + len(core)]
         hits.append(PatternHit(signal, _clip(quote), detail))
 
+    # Stories first: their explanation is more specific than a single word's.
+    for signal, detail, match in _stories(text):
+        around = next((s for s in _sentences(text) if match.group(0) in s), match.group(0))
+        add(signal, around, _first_at(around, match.group(0)), detail)
+    for sentence in _sentences(text):
+        if _multiplied(sentence):
+            add("too_good_to_be_true", sentence, None, "investment")
     previous = ""
     for sentence in _sentences(text):
         cred = _credential_request(text, sentence, previous)
@@ -619,7 +763,7 @@ def detect_message_patterns(text: str) -> list[PatternHit]:
         threat = _THREAT.search(sentence)
         if threat:
             add("threat_or_urgency", sentence, threat)
-        pay = _first(_PAYMENT, sentence)
+        pay = _payment_asked(sentence)
         if pay:
             add("payment_request", sentence, pay)
         for pattern in _AI_INJECTION:
@@ -649,4 +793,4 @@ def detect_message_patterns(text: str) -> list[PatternHit]:
             secret = _SECRECY.search(sentence)
             if secret:
                 add("secrecy_request", sentence, secret)
-    return hits
+    return tuple(hits)

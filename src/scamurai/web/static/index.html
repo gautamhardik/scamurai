@@ -145,7 +145,7 @@
 
       <ul class="stats" aria-label="Scamurai in numbers">
         <li class="fx"><b data-count="6">6</b><span data-i18n="s1">Google search engines</span></li>
-        <li class="fx"><b data-count="39">39</b><span data-i18n="s2">warning signs it looks for</span></li>
+        <li class="fx"><b data-count="42">42</b><span data-i18n="s2">warning signs it looks for</span></li>
         <li class="fx"><b data-count="94">94</b><span data-i18n="s3">banks, companies and offices it knows</span></li>
         <li class="fx"><b data-count="3">3</b><span data-i18n="s4">languages: English, हिंदी, Hinglish</span></li>
       </ul>
@@ -224,7 +224,8 @@
     <dialog id="mask" aria-labelledby="mask-title">
       <h2 id="mask-title" data-i18n="maskTitle">Hide details</h2>
       <p data-i18n="maskText">Drag over anything private: OTPs, card numbers, names. It is blacked out on your device before the picture is sent.</p>
-      <canvas id="mask-canvas" tabindex="0"></canvas>
+      <canvas id="mask-canvas" tabindex="0" role="application" aria-labelledby="mask-title" aria-describedby="mask-keys"></canvas>
+      <p id="mask-keys" class="mask-keys" data-i18n="maskKeys">Keyboard: arrow keys move the outline, Shift with arrows resizes it, Enter blacks it out.</p>
       <div class="report-actions">
         <button type="button" class="btn primary" id="mask-done" data-i18n="maskDone">Use this picture</button>
         <button type="button" class="btn ghost" id="mask-undo" data-i18n="maskUndo">Undo</button>

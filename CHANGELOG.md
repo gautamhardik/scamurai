@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.4.0
+
+**Verdicts** (final audit)
+- *No major warning signs* is now given only to a bare number or link lookup, or a text made up entirely of recognised notice sentences. Its headline names the number or link that was confirmed and says this doesn't vouch for the message.
+- New warning signs: a family emergency that needs money, "sent by mistake, send it back", a prize to claim by phone. Pay-per-like tasks, promised multiples and deposits before a visit are recognised.
+- Links written as "(dot)", ", com" or ". com" and bare public IP addresses are read.
+- A finished payment is no longer reported as a payment request. A delivery agent's number or your own number isn't judged as a helpline by itself.
+- "Backed by sources" is only said when there are sources.
+
+**Privacy**
+- Card, account, PIN, CVV and OTP removal handles more separators and orders. The link and phone fields are cleaned too.
+
+**Demo and hosting**
+- `SCAMURAI_PUBLIC_DEMO`: an open demo without sign-in, on recorded examples only. It saves nothing and tells visitors that their own messages only get a basic check.
+- The platform's `PORT` is used. `SCAMURAI_CLIENT_IP_HEADER` gives each visitor their own limit behind platforms such as Vercel.
+- A shared access token can no longer delete everybody's reports at once.
+
+**Page**
+- Hindi reports are fully in Hindi, including how the verdict was reached.
+- Better text contrast. Keyboard: the examples stay in view, "Hide details" works without a mouse, and focus moves to the verdict.
+
+**Evaluation**
+- `eval/blind.json`: 60 messages written without seeing the rules.
+
 ## 0.3.0
 
 **Interface**

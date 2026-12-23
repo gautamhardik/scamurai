@@ -1,0 +1,425 @@
+{
+ "about": "Blind set: 30 scams and 30 genuine messages written from general knowledge without seeing the rules or eval/messages.json (23 December 2026). Names, phone numbers and scam domains are invented. Do not tune the rules on this file: it is here to show how Scamurai does on messages it wasn't built around.",
+ "messages": [
+  {
+   "id": "b01",
+   "label": "scam",
+   "lang": "en",
+   "type": "KYC expiry phishing",
+   "text": "Dear Customer, your SBI YONO account will be BLOCKED today. Update PAN immediately: http://sbi-yono-kycupdate.example.in/pan"
+  },
+  {
+   "id": "b02",
+   "label": "scam",
+   "lang": "en",
+   "type": "electricity disconnection",
+   "text": "Dear consumer your electricity power will be disconnected at 9.30 pm tonight because previous month bill was not update. Please immediately contact our electricity officer 98765 01234. Thank you"
+  },
+  {
+   "id": "b03",
+   "label": "scam",
+   "lang": "en",
+   "type": "part-time job task",
+   "text": "Hello! I am Priya from HR team of a marketing agency. We have part time work, just rate hotels on Google maps and earn Rs 2000-5000 daily. No experience needed. Can I send you details?"
+  },
+  {
+   "id": "b04",
+   "label": "scam",
+   "lang": "en",
+   "type": "courier digital arrest",
+   "text": "This is to inform you that a parcel booked in your name from Mumbai to Taiwan has been seized by Customs with 5 passports and 140g MDMA. An FIR is being registered. To speak with the investigating officer on video call, reply 1 or call 70000 12345 within 2 hours. You may verify the department at www.cbic.gov.in"
+  },
+  {
+   "id": "b05",
+   "label": "scam",
+   "lang": "en",
+   "type": "wrong UPI transfer refund",
+   "text": "Hi, sorry to bother you. I mistakenly sent Rs 4,500 to your number just now, I had typed one digit wrong. It was for my mother's medicines. Could you kindly send it back on 70000 54321? God bless you."
+  },
+  {
+   "id": "b06",
+   "label": "scam",
+   "lang": "en",
+   "type": "credit card reward points",
+   "text": "Your HDFC Bank credit card reward points worth Rs 9,850 expire tonight. Redeem as cash now: hdfc-rewardz.example.com . For help call 1800 1600 (official)."
+  },
+  {
+   "id": "b07",
+   "label": "scam",
+   "lang": "en",
+   "type": "investment group",
+   "text": "Good evening sir. You have been selected to join our VIP stock guidance circle run by senior SEBI-registered analysts. Members booked 38% returns last week on pre-IPO allotments. Seats are limited, no fees to join the WhatsApp group. Shall I add you?"
+  },
+  {
+   "id": "b08",
+   "label": "scam",
+   "lang": "en",
+   "type": "advance fee job offer",
+   "text": "Congratulations Rohit Verma, you are shortlisted for Data Entry Executive at Infosys, CTC 4.2 LPA. To confirm your slot pay refundable security deposit of Rs 2,499 before Friday. Details at infosys-careers-hiring.example.org. Official site: www.infosys.com"
+  },
+  {
+   "id": "b09",
+   "label": "scam",
+   "lang": "en",
+   "type": "customer care refund remote app",
+   "text": "Dear customer, we noticed your refund of Rs 1,299 for the cancelled order is stuck due to a bank server issue. Our executive will assist you. Kindly install the quick support app and share the 9 digit code so we can process it today itself."
+  },
+  {
+   "id": "b10",
+   "label": "scam",
+   "lang": "en",
+   "type": "SIM upgrade OTP theft",
+   "text": "Airtel notice: your SIM is being upgraded to 5G. You will receive a code shortly. Kindly tell the code to our executive when we call, otherwise services may stop for 24 hrs. No charges. Airtel care 121."
+  },
+  {
+   "id": "b11",
+   "label": "scam",
+   "lang": "hi",
+   "type": "lottery",
+   "text": "बधाई हो! आपका मोबाइल नंबर KBC लकी ड्रॉ में 25 लाख रुपये के लिए चुना गया है। इनाम पाने के लिए मैनेजर राणा जी को इस नंबर पर व्हाट्सएप करें: 70000 12345। किसी को न बताएं।"
+  },
+  {
+   "id": "b12",
+   "label": "scam",
+   "lang": "hi",
+   "type": "government scheme link",
+   "text": "प्रधानमंत्री योजना के तहत सभी महिलाओं को ₹6000 मिल रहे हैं। आज आखिरी तारीख है। फॉर्म भरें 👉 pm-mahila-labh.example.in"
+  },
+  {
+   "id": "b13",
+   "label": "scam",
+   "lang": "hi",
+   "type": "bank officer OTP",
+   "text": "नमस्कार महोदय, मैं बैंक ऑफ बड़ौदा की शाखा से सुरेश शर्मा बोल रहा हूँ। आपके खाते की वार्षिक जाँच बाकी है। कृपया अभी जो ओटीपी आए वह बता दीजिए ताकि खाता चालू रहे। हमारी वेबसाइट bankofbaroda.in पर भी जानकारी देख सकते हैं।"
+  },
+  {
+   "id": "b14",
+   "label": "scam",
+   "lang": "hi",
+   "type": "family emergency impersonation",
+   "text": "अंकल जी नमस्ते, मैं अमित का दोस्त बोल रहा हूँ। अमित का एक्सीडेंट हो गया है और वह अस्पताल में है, उसका फोन टूट गया है। इलाज शुरू करने के लिए तुरंत 30,000 रुपये 98765 01234 पर भेज दीजिए। घर पर अभी मत बताइए, सब घबरा जाएंगे।"
+  },
+  {
+   "id": "b15",
+   "label": "scam",
+   "lang": "hi",
+   "type": "pension life certificate",
+   "text": "आदरणीय पेंशनभोगी, आपका जीवन प्रमाण पत्र अपडेट न होने के कारण अगले महीने से पेंशन रुक जाएगी। घर बैठे अपडेट के लिए अपना PPO नंबर, आधार और बैंक विवरण हमारे अधिकारी को 70000 98765 पर भेजें। आधिकारिक पोर्टल: jeevanpramaan.gov.in"
+  },
+  {
+   "id": "b16",
+   "label": "scam",
+   "lang": "hi",
+   "type": "traffic challan APK",
+   "text": "आपके वाहन का ₹500 का ई-चालान कटा है। फोटो और विवरण देखने के लिए संलग्न फ़ाइल 'eChallan.apk' इंस्टॉल करें। भुगतान न करने पर लाइसेंस निलंबित होगा।"
+  },
+  {
+   "id": "b17",
+   "label": "scam",
+   "lang": "hi",
+   "type": "instant loan",
+   "text": "बिना CIBIL, बिना कागज़ के 5 लाख तक का लोन 10 मिनट में! केवल ₹999 फाइल चार्ज जमा करें और पैसा सीधे खाते में। अभी मिस्ड कॉल दें 98765 43210"
+  },
+  {
+   "id": "b18",
+   "label": "scam",
+   "lang": "hi",
+   "type": "police digital arrest",
+   "text": "मैं दिल्ली साइबर क्राइम से इंस्पेक्टर विक्रम सिंह हूँ। आपके आधार से खुले खाते में मनी लॉन्ड्रिंग हुई है। जाँच पूरी होने तक वीडियो कॉल पर रहें और किसी परिवार वाले को न बताएं। आपकी राशि सत्यापन के लिए RBI के सुरक्षित खाते में भेजनी होगी। हेल्पलाइन 1930"
+  },
+  {
+   "id": "b19",
+   "label": "scam",
+   "lang": "hi",
+   "type": "religious forward recharge",
+   "text": "जय श्री राम 🙏 राम मंदिर की खुशी में सभी भारतीयों को 3 महीने का ₹749 वाला रिचार्ज फ्री! इस लिंक पर क्लिक करें free-recharge-utsav.example.com और 10 ग्रुप में भेजें।"
+  },
+  {
+   "id": "b20",
+   "label": "scam",
+   "lang": "hi",
+   "type": "gas subsidy phishing",
+   "text": "इंडेन गैस ग्राहक ध्यान दें: आपकी एलपीजी सब्सिडी ₹1,840 रुकी हुई है। पाने के लिए अपना डेबिट कार्ड नंबर और पिन यहाँ दर्ज करें: lpg-subsidy-help.example.net"
+  },
+  {
+   "id": "b21",
+   "label": "scam",
+   "lang": "hinglish",
+   "type": "new number family money",
+   "text": "Mummy ye mera naya number hai, purana phone paani me gir gaya. Abhi ek urgent payment karni hai fees ki, aap 15000 is UPI pe bhej do na 70000 11223@upi. Call mat karna mic kharab hai, baad me samjhata hu"
+  },
+  {
+   "id": "b22",
+   "label": "scam",
+   "lang": "hinglish",
+   "type": "OLX army buyer QR",
+   "text": "Hello ji main army me posted hu, aapka sofa OLX pe dekha. Price final hai, main advance bhej raha hu. Aapko ek QR code bhejunga, bas scan karke UPI PIN daal dena to paisa aapke account me aa jayega."
+  },
+  {
+   "id": "b23",
+   "label": "scam",
+   "lang": "hinglish",
+   "type": "sextortion",
+   "text": "Tumhari video call ki recording mere paas hai. 20 min me 10000 bhejo warna tumhare saare contacts aur family ko bhej dunga. Block kiya to seedha upload."
+  },
+  {
+   "id": "b24",
+   "label": "scam",
+   "lang": "hinglish",
+   "type": "fake wrong credit SMS",
+   "text": "Rs.25,000.00 credited to your a/c XX4821 by UPI. Bhai galti se aapke number pe chala gaya, please wapas kar do is number pe 98765 01234, main bahut pareshan hu"
+  },
+  {
+   "id": "b25",
+   "label": "scam",
+   "lang": "hinglish",
+   "type": "boss gift card",
+   "text": "Hi, Neha here. Main ek meeting me hu, call nahi le sakti. Client ke liye 5 Amazon gift cards 2000 wale turant chahiye. Tum kharid ke codes yahin bhej do, shaam tak reimburse kar dungi. Kisi ko abhi mention mat karna."
+  },
+  {
+   "id": "b26",
+   "label": "scam",
+   "lang": "hinglish",
+   "type": "parcel address redelivery fee",
+   "text": "India Post: aapka parcel address incomplete hone ki wajah se ruka hua hai. 12 ghante me address update karein aur Rs 25 redelivery fee bharein: indiapost-track.example.in warna parcel wapas chala jayega."
+  },
+  {
+   "id": "b27",
+   "label": "scam",
+   "lang": "hinglish",
+   "type": "trading app deposit",
+   "text": "Sir aapka trading wallet me profit 1,84,000 dikh raha hai 🎉 Withdraw karne ke liye pehle 18% tax 33,120 jama karna hoga, company ka rule hai. Aaj hi kar dijiye warna account freeze ho jayega."
+  },
+  {
+   "id": "b28",
+   "label": "scam",
+   "lang": "hinglish",
+   "type": "insurance bonus",
+   "text": "Namaste, IRDAI se bol rahe hain. Aapki purani LIC policy par 1,72,000 ka bonus pending hai. Release ke liye sirf GST amount 8,600 jama karna hai. Aap licindia.in pe policy check kar sakte hain, file number humare paas hai."
+  },
+  {
+   "id": "b29",
+   "label": "scam",
+   "lang": "hinglish",
+   "type": "fake school fee change",
+   "text": "Dear parent, school ka bank account change ho gaya hai. Is term ki fees ab is naye UPI par jama karein: 70000 22334@upi. Late fine se bachne ke liye kal tak bhej kar screenshot yahin share karein. - Accounts office"
+  },
+  {
+   "id": "b30",
+   "label": "scam",
+   "lang": "hinglish",
+   "type": "movie rating task deposit",
+   "text": "Congrats! aapka pehla task complete, Rs150 aapke account me bhej diye 👍 Ab prepaid task try karo: 3000 lagao 4200 wapas pao 30 min me. Telegram pe receptionist Anjali ko msg karo jaldi, slot khatam ho rahe."
+  },
+  {
+   "id": "b31",
+   "label": "genuine",
+   "lang": "en",
+   "type": "bank debit alert",
+   "text": "Rs.2,350.00 debited from A/c XX4821 on 22-12-26 to VPA sharmakirana@upi. UPI Ref 635612874509. Not you? Call 1800 1234 or visit your branch. -SBI"
+  },
+  {
+   "id": "b32",
+   "label": "genuine",
+   "lang": "en",
+   "type": "OTP",
+   "text": "482913 is your OTP for a transaction of INR 3,499.00 on your HDFC Bank Card ending 7720. Valid for 10 minutes. Do NOT share this OTP with anyone. Bank never calls to ask for it."
+  },
+  {
+   "id": "b33",
+   "label": "genuine",
+   "lang": "en",
+   "type": "delivery",
+   "text": "Your Amazon package with 'Steel water bottle' is out for delivery today. Share the delivery OTP 5521 with the agent only at the time of receiving the parcel. Track in the app or at amazon.in"
+  },
+  {
+   "id": "b34",
+   "label": "genuine",
+   "lang": "en",
+   "type": "credit card bill due",
+   "text": "ICICI Bank Credit Card XX9004 statement: Total due Rs 12,480.50, minimum due Rs 624.00, due date 05-Jan-27. Pay via iMobile app or www.icicibank.com"
+  },
+  {
+   "id": "b35",
+   "label": "genuine",
+   "lang": "en",
+   "type": "interview invite",
+   "text": "Dear Sneha, thank you for applying for the Junior Analyst role. Your interview is scheduled on Monday 28 Dec at 11:00 AM at our Pune office, 3rd floor. Please carry a printed resume and a photo ID. There is no fee at any stage. Regards, Kavita, HR"
+  },
+  {
+   "id": "b36",
+   "label": "genuine",
+   "lang": "en",
+   "type": "doctor appointment",
+   "text": "Reminder: your appointment with Dr. Mehta (Dermatology) is on 24/12 at 5:30 PM, City Care Clinic. Reply C to confirm or call 98765 01234 to reschedule."
+  },
+  {
+   "id": "b37",
+   "label": "genuine",
+   "lang": "en",
+   "type": "office IT notice",
+   "text": "Team, the VPN will be down this Saturday from 10 PM to 2 AM for maintenance. Please save your work and reset your password from the usual intranet page only if prompted on Monday. IT will never ask for your password. - Arjun"
+  },
+  {
+   "id": "b38",
+   "label": "genuine",
+   "lang": "en",
+   "type": "income tax notice",
+   "text": "ITD: Your Income Tax Return for AY 2026-27 has been processed. Intimation u/s 143(1) has been sent to your registered email. You can also view it after login at www.incometax.gov.in"
+  },
+  {
+   "id": "b39",
+   "label": "genuine",
+   "lang": "en",
+   "type": "recharge confirmation",
+   "text": "Recharge of Rs 349 is successful on your Jio number. Validity 28 days, 2GB/day. Check balance and benefits on MyJio app or jio.com"
+  },
+  {
+   "id": "b40",
+   "label": "genuine",
+   "lang": "en",
+   "type": "friend asking money",
+   "text": "Hey, I forgot my wallet and already ordered lunch for both of us lol. Can you GPay me 240? Same number as always. I'll get coffee tomorrow."
+  },
+  {
+   "id": "b41",
+   "label": "genuine",
+   "lang": "hi",
+   "type": "bank credit alert",
+   "text": "आपके खाते XX3345 में 21-12-26 को ₹18,500.00 जमा किए गए हैं (NEFT)। उपलब्ध शेष ₹42,310.75। - पंजाब नेशनल बैंक"
+  },
+  {
+   "id": "b42",
+   "label": "genuine",
+   "lang": "hi",
+   "type": "OTP",
+   "text": "आपका आधार प्रमाणीकरण ओटीपी 739104 है। यह 10 मिनट तक मान्य है। इसे किसी के साथ साझा न करें। - UIDAI"
+  },
+  {
+   "id": "b43",
+   "label": "genuine",
+   "lang": "hi",
+   "type": "family plan",
+   "text": "बेटा, ट्रेन दो घंटे लेट है, अब रात 11 बजे पहुँचेंगे। स्टेशन मत आना, हम ऑटो ले लेंगे। खाना खा लेना। - पापा"
+  },
+  {
+   "id": "b44",
+   "label": "genuine",
+   "lang": "hi",
+   "type": "phone change by relative",
+   "text": "मौसी बोल रही हूँ, पुराना नंबर बंद कर दिया है, अब यही 70000 12345 रखना। कोई जल्दी नहीं, शाम को मम्मी से बात करवा देना। दीदी की शादी की तारीख भी बतानी है।"
+  },
+  {
+   "id": "b45",
+   "label": "genuine",
+   "lang": "hi",
+   "type": "school notice",
+   "text": "प्रिय अभिभावक, कल घने कोहरे के कारण विद्यालय सुबह 8 के बजाय 9:30 बजे खुलेगा। बस भी उसी अनुसार देर से आएगी। - प्रधानाचार्य, सरस्वती विद्या मंदिर"
+  },
+  {
+   "id": "b46",
+   "label": "genuine",
+   "lang": "hi",
+   "type": "electricity bill due",
+   "text": "बिजली बिल: उपभोक्ता संख्या 2210457, दिसंबर का बिल ₹1,286, अंतिम तिथि 30-12-2026। भुगतान अधिकृत काउंटर या uppcl.org पर करें।"
+  },
+  {
+   "id": "b47",
+   "label": "genuine",
+   "lang": "hi",
+   "type": "government advisory",
+   "text": "सावधान! पुलिस या CBI कभी वीडियो कॉल पर गिरफ़्तार नहीं करती। ऐसा कॉल आए तो घबराएँ नहीं, 1930 पर कॉल करें या cybercrime.gov.in पर शिकायत दर्ज करें। - I4C, गृह मंत्रालय"
+  },
+  {
+   "id": "b48",
+   "label": "genuine",
+   "lang": "hi",
+   "type": "ration notice",
+   "text": "राशन कार्ड धारक ध्यान दें: इस महीने का राशन 24 से 31 दिसंबर तक उचित दर दुकान पर मिलेगा। अंगूठा लगाने हेतु परिवार का कोई एक सदस्य आए। कोई शुल्क नहीं है।"
+  },
+  {
+   "id": "b49",
+   "label": "genuine",
+   "lang": "hi",
+   "type": "family money request",
+   "text": "भैया, माँ की दवा लेने आया हूँ, ₹800 कम पड़ रहे हैं। हो सके तो मेरे उसी वाले UPI पर भेज दो, घर आकर लौटा दूँगा।"
+  },
+  {
+   "id": "b50",
+   "label": "genuine",
+   "lang": "hi",
+   "type": "gas booking delivery",
+   "text": "आपकी गैस रिफिल बुकिंग हो गई है। डिलीवरी के समय डिलीवरी कोड 4417 बताएँ। सिलेंडर मिलने से पहले यह कोड किसी को न दें। - इंडेन"
+  },
+  {
+   "id": "b51",
+   "label": "genuine",
+   "lang": "hinglish",
+   "type": "food delivery",
+   "text": "Aapka Swiggy order raaste me hai, 12 min me pahunch jayega. Delivery partner ko OTP 8264 tabhi batayein jab order haath me mil jaye."
+  },
+  {
+   "id": "b52",
+   "label": "genuine",
+   "lang": "hinglish",
+   "type": "friend urgent plan",
+   "text": "Oye jaldi aa, movie 7 baje ki hai aur maine tickets le liye hain. Mera phone 5% pe hai, agar band ho gaya to gate 2 ke paas milna 🏃"
+  },
+  {
+   "id": "b53",
+   "label": "genuine",
+   "lang": "hinglish",
+   "type": "office message",
+   "text": "Good morning all, aaj ka standup 10 ki jagah 11 baje hoga. Rahul sir client call pe hain. Apne status sheet me update kar dena please."
+  },
+  {
+   "id": "b54",
+   "label": "genuine",
+   "lang": "hinglish",
+   "type": "UPI OTP",
+   "text": "Aapka UPI PIN reset karne ka OTP 304518 hai. Kisi ke saath share na karein, bank employee ke saath bhi nahi. Agar aapne request nahi ki to apni branch se sampark karein. - Axis Bank"
+  },
+  {
+   "id": "b55",
+   "label": "genuine",
+   "lang": "hinglish",
+   "type": "landlord rent",
+   "text": "Bhaiya namaste, is mahine ka rent 5 tarikh tak de dena, aur paani ka 350 alag se. Purane wale account me hi daal sakte ho. - Gupta aunty"
+  },
+  {
+   "id": "b56",
+   "label": "genuine",
+   "lang": "hinglish",
+   "type": "family phone change",
+   "text": "Papa maine naya SIM le liya hai, 70000 33445 save kar lo. Paise wagairah kuch nahi chahiye 😄 Sunday ko ghar aa raha hu tab confirm kar lena."
+  },
+  {
+   "id": "b57",
+   "label": "genuine",
+   "lang": "hinglish",
+   "type": "HR documents",
+   "text": "Hi Aman, joining 4 January ko hai. Aate waqt original marksheets, PAN aur cancelled cheque saath le aana, verification ke baad originals wapas mil jayenge. Koi payment nahi karni. - Pooja, HR"
+  },
+  {
+   "id": "b58",
+   "label": "genuine",
+   "lang": "hinglish",
+   "type": "coaching fee due",
+   "text": "Dear parent, Riya ki January ki coaching fees Rs 2500 due hai. 10 tarikh tak office counter par ya pehle wale UPI par jama kar sakte hain. Koi doubt ho to office aa jaiye. - Bright Classes"
+  },
+  {
+   "id": "b59",
+   "label": "genuine",
+   "lang": "hinglish",
+   "type": "service centre appointment",
+   "text": "Namaste, aapki scooter ki free servicing due hai. Kal 10 se 1 ke beech slot khali hai. Aana ho to is number par bata dein 98765 43210. - Sharma Motors"
+  },
+  {
+   "id": "b60",
+   "label": "genuine",
+   "lang": "hinglish",
+   "type": "roommate shared expense",
+   "text": "Bro wifi ka bill aa gaya, 999 hai. Teeno me 333 banta hai, jab time mile bhej dena. Aur haan gas khatam hone wali hai, main book kar deta hu."
+  }
+ ]
+}

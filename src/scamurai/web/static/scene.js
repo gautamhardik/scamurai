@@ -189,7 +189,9 @@ export function createScene(canvas, { still = false } = {}) {
     const aspect = w / h;
     const eye = [cur.px * 0.45, cur.py * 0.3, CAM_Z];
     const view = chain(rotX(-cur.py * 0.035), rotY(cur.px * 0.05), translate(-eye[0], -eye[1], -eye[2]));
-    const vp = mul(perspective(FOV, aspect, 0.1, 60), view);
+    const lens = perspective(FOV, aspect, 0.1, 60);
+    const vp = mul(lens, view);
+    const fixedVp = mul(lens, translate(0, 0, -CAM_Z)); // the sun must stay exactly on its element, wherever the pointer is
     const scroll = window.scrollY || 0;
     const R = cur.r * (1 + pulse * 0.12 + (still ? 0 : cur.scan * 0.05 * Math.sin(time * 3)));
     gl.clearColor(0, 0, 0, 0);
@@ -210,7 +212,7 @@ export function createScene(canvas, { still = false } = {}) {
 
     if (cur.alpha > 0.01) {
       gl.useProgram(haloP.p);
-      gl.uniformMatrix4fv(haloP.u.uVP, false, vp);
+      gl.uniformMatrix4fv(haloP.u.uVP, false, fixedVp);
       gl.uniform3f(haloP.u.uC, cur.x, cur.y, 0); gl.uniform1f(haloP.u.uR, R); gl.uniform1f(haloP.u.uAspect, aspect); gl.uniform1f(haloP.u.uF, 1 / Math.tan(FOV / 2));
       gl.uniform3fv(haloP.u.uA, cur.a); gl.uniform1f(haloP.u.uAlpha, cur.alpha);
       gl.bindVertexArray(halo.vao);
@@ -222,7 +224,7 @@ export function createScene(canvas, { still = false } = {}) {
 
   const kick = () => { if (!raf && !dead) raf = requestAnimationFrame(draw); };
   const onPointer = (e) => { pointer = [(e.clientX / window.innerWidth) * 2 - 1, -((e.clientY / window.innerHeight) * 2 - 1)]; };
-  const onLost = (e) => { e.preventDefault(); dead = true; canvas.hidden = true; };
+  const onLost = (e) => { e.preventDefault(); dead = true; canvas.hidden = true; document.documentElement.classList.add("no-3d"); };
   if (!still) window.addEventListener("pointermove", onPointer, { passive: true });
   window.addEventListener("resize", kick);
   window.addEventListener("scroll", kick, { passive: true });

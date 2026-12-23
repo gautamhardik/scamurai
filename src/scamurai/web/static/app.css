@@ -29,13 +29,14 @@
   --card: #fbf8f1;
   --ink: #16130f;
   --mute: #5f574c;
-  --faint: #8c8376;
+  --faint: #6b6357;
   --line: rgba(22, 19, 15, 0.16);
   --verm: #d93a1f;
+  --verm-ink: #b52b13; /* the same red, dark enough for small text */
   --indigo: #27456b;
   --danger: #c2260f;
   --warn: #a86f08;
-  --safe: #2f7d5b;
+  --safe: #28704f;
   --unknown: #5d6283;
   --display: "Instrument Serif", "Tiro Devanagari Hindi", "Iowan Old Style", Georgia, "Nirmala UI", serif;
   --body: "Instrument Sans", "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans Devanagari", "Nirmala UI", sans-serif;
@@ -223,6 +224,9 @@ textarea, input[type="text"], input[type="tel"], input[type="password"] { width:
 .marquee { overflow: hidden; padding: 6px 0 22px; }
 .marquee-track { display: flex; gap: 18px; width: max-content; animation: marquee 60s linear infinite; }
 .marquee:hover .marquee-track, .marquee:focus-within .marquee-track { animation-play-state: paused; }
+/* Reached by keyboard: stop moving and let the browser scroll the focused card into view. */
+.marquee:has(:focus-visible) { overflow-x: auto; }
+.marquee:has(:focus-visible) .marquee-track { animation: none; }
 @keyframes marquee { to { transform: translateX(calc(-50% - 9px)); } }
 .ex-card { position: relative; width: 300px; display: grid; gap: 8px; align-content: start; text-align: left; padding: 16px; cursor: pointer; color: var(--ink); font: inherit; border: 1.5px solid var(--ink); border-radius: var(--r); background: var(--card); box-shadow: 4px 4px 0 var(--ink); transition: transform 0.3s var(--spring), box-shadow 0.3s var(--ease); }
 .ex-card:hover, .ex-card:focus-visible { transform: translate(-3px, -5px) rotate(-1deg); box-shadow: 8px 9px 0 var(--verm); }
@@ -244,7 +248,7 @@ textarea, input[type="text"], input[type="tel"], input[type="password"] { width:
 .how-head { margin: 88px auto 30px; width: min(1180px, 100% - 32px); display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); gap: 8px 48px; align-items: end; }
 .how-head .kicker { grid-column: 1 / -1; margin-bottom: 4px; }
 .how-lede { color: var(--mute); font: 400 clamp(19px, 1.7vw, 24px)/1.35 var(--display); padding: 0 0 10px 20px; border-left: 3px solid var(--verm); }
-.how-head .kicker { text-align: left; color: var(--verm); }
+.how-head .kicker { text-align: left; color: var(--verm-ink); }
 .how-head h2, .closing h2 { font: 400 clamp(40px, 6vw, 84px)/0.98 var(--display); letter-spacing: -0.025em; max-width: 14ch; }
 .bento { width: min(1180px, 100% - 32px); margin: 0 auto; display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; perspective: 1400px; }
 .tile { position: relative; grid-column: span 3; display: flex; flex-direction: column; gap: 10px; padding: 20px; border-radius: var(--r); border: 1.5px solid var(--ink); background: var(--card); box-shadow: var(--print); transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transform-style: preserve-3d; transition: transform 0.5s var(--ease), box-shadow 0.3s var(--ease); }
@@ -253,7 +257,7 @@ textarea, input[type="text"], input[type="tel"], input[type="password"] { width:
 .tile:hover { box-shadow: 9px 9px 0 var(--verm); }
 .tile h2 { display: flex; align-items: baseline; gap: 12px; font: 400 32px/1.05 var(--display); margin-top: auto; padding-top: 10px; }
 .tile p { color: var(--mute); font-size: 15px; }
-.num { font: italic 400 22px/1 var(--display); color: var(--verm); }
+.num { font: italic 400 22px/1 var(--display); color: var(--verm-ink); }
 .tile-visual { position: relative; min-height: 176px; border: 1px solid var(--ink); background: var(--paper); overflow: hidden; transform: translateZ(20px); }
 
 .demo-read { padding: 18px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px; align-items: center; }
@@ -264,7 +268,7 @@ textarea, input[type="text"], input[type="tel"], input[type="password"] { width:
 @keyframes mark { 0%, 4% { background-size: 0% 3px; } 14%, 78% { background-size: 100% 3px; } 88%, 100% { background-size: 0% 3px; } }
 .pulled { display: flex; flex-wrap: wrap; gap: 8px; }
 .pc, .claim { display: inline-flex; align-items: baseline; gap: 7px; padding: 4px 9px; border: 1px solid var(--ink); background: var(--card); font: 14px/1.35 var(--body); overflow-wrap: anywhere; }
-.pc b, .claim b { color: var(--verm); font: 650 10.5px/1 var(--body); text-transform: uppercase; letter-spacing: 0.12em; }
+.pc b, .claim b { color: var(--verm-ink); font: 650 10.5px/1 var(--body); text-transform: uppercase; letter-spacing: 0.12em; }
 .pc { animation: pc 6s infinite both; }
 .pc.p2 { animation-delay: 0.7s; } .pc.p3 { animation-delay: 1.4s; }
 @keyframes pc { 0%, 10% { opacity: 0; transform: translateY(8px); } 18%, 78% { opacity: 1; transform: none; } 88%, 100% { opacity: 0; } }
@@ -297,7 +301,7 @@ textarea, input[type="text"], input[type="tel"], input[type="password"] { width:
 @keyframes type { 0% { max-width: 0; } 22%, 100% { max-width: 100%; } }
 
 /* ------------------------------------------------------------ closing */
-.closing { position: relative; overflow: clip; overflow-clip-margin: 24px; width: min(1180px, 100% - 32px); margin: 96px auto 48px; padding: clamp(40px, 8vh, 90px) 0; display: grid; grid-template-columns: minmax(0, 1fr) min(560px, 44vw); grid-template-areas: "title stage" "cta stage"; gap: 30px 32px; align-items: center; justify-items: start; }
+.closing { position: relative; overflow: clip; overflow-clip-margin: 14px; width: min(1180px, 100% - 32px); margin: 96px auto 48px; padding: clamp(40px, 8vh, 90px) 0; display: grid; grid-template-columns: minmax(0, 1fr) min(560px, 44vw); grid-template-areas: "title stage" "cta stage"; gap: 30px 32px; align-items: center; justify-items: start; }
 .closing h2 { grid-area: title; align-self: end; position: relative; font-size: clamp(54px, 8.4vw, 132px); line-height: 0.9; max-width: none; }
 .closing h2 > span { display: block; }
 .closing .hl { font-style: italic; color: var(--verm); }
@@ -383,7 +387,9 @@ textarea, input[type="text"], input[type="tel"], input[type="password"] { width:
 
 /* Something worth reading while a check runs. */
 .wait-tip { margin-top: 18px; padding: 18px 20px 20px; display: grid; gap: 6px; background: var(--paper-2); }
-.wait-tip .kicker { text-align: left; margin: 0; color: var(--verm); }
+.wait-tip .kicker { text-align: left; margin: 0; color: var(--verm-ink); }
+.verdict h2:focus { outline: none; }
+.mask-keys { font-size: 13px; text-align: center; }
 .wait-tip p { font: 400 clamp(22px, 2.6vw, 30px)/1.2 var(--display); animation: rise 0.5s var(--ease) both; }
 
 /* ------------------------------------------------------------ report */

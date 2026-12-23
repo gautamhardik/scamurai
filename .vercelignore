@@ -1,0 +1,12 @@
+# A leading slash means "only at the top": a bare "data" would also drop src/scamurai/knowledge/data.
+.env
+.env.*
+/data
+/tests
+/eval
+/docs
+/scripts
+/deploy
+/.github
+/Dockerfile
+/compose.yaml

@@ -66,6 +66,9 @@ REGISTRY: dict[str, SignalDef] = {
         SignalDef("app_install_request", "M10", "message", 0.70, critical=True),
         SignalDef("secrecy_request", "M11", "message", 0.30),
         SignalDef("sensitive_data_request", "M12", "message", 0.35),
+        SignalDef("emergency_money", "M13", "message", 0.50),
+        SignalDef("return_money_request", "M14", "message", 0.50),
+        SignalDef("prize_contact", "M15", "message", 0.50),
         # trust — official confirmation
         SignalDef("phone_on_official_site", "T1", "trust", 0.75),
         SignalDef("domain_official", "T2", "trust", 0.70),
