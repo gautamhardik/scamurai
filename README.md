@@ -199,15 +199,13 @@ Run it with `uv run python scripts/evaluate.py` (rules only, free) or add `--liv
 
 | | Live (AI reader + SerpApi) | Rules only (no AI, no search) |
 |---|---|---|
-| Scams flagged (*High risk* or *Be careful*) | **10/10** (4 high risk, 6 be careful) | 5/10 |
+| Scams flagged (*High risk* or *Be careful*) | **10/10** (6 high risk, 4 be careful) | 10/10 |
 | Genuine messages wrongly flagged | **0/10** | 0/10 |
-| Genuine messages positively confirmed (official page or domain) | 6/10 (the other 4: *Couldn't verify*) | 3/10 |
+| Genuine messages positively confirmed (official page or domain) | 5/10 (the other 5: *Couldn't verify*) | 4/10 |
 | Ambiguous messages kept at *Couldn't verify* | 10/10 | 10/10 |
-| SerpApi credits for all 30 | 21 (first run; re-runs hit the cache) | 0 |
+| SerpApi credits for all 30 | 42 (first run; re-runs hit the cache) | 0 |
 
-The live column was measured again with model "thinking" switched off (the default since then), with every AI reading fresh: the same results on all four rows, and only one score moved (a stock-tip scam, 53 → 58, still *Be careful*). Results: [`eval/results-live-reasoning-off.json`](eval/results-live-reasoning-off.json).
-
-**The live columns were measured on version 0.1.0** and haven't been repeated since the scoring rules changed in 0.2.0 (that needs API credits). The basic rules alone now give 10/10 scams, 0/10 false alarms, 4/10 confirmed and 10/10 ambiguous, but they were tuned on these same messages, so expect less on new ones.
+Both columns were measured on version 0.3.0 (23 December 2026); every message in the live run was read by the AI reader. Results: [`eval/results-live-0.3.0.json`](eval/results-live-0.3.0.json). Version 0.1.0 confirmed 6/10 genuine messages; 0.3.0 confirms 5/10 because *No major warning signs* now needs every part of a message to check out. The basic rules were tuned on these same messages, so expect less from them on new ones.
 
 **Read these numbers with care.** The set is small and hand-written by the developer, and it was used while fixing bugs, so it is not a held-out test. Its main job is catching false alarms: the live run found one (a genuine SBI debit alert scored *High risk*), and [docs/AUDIT.md](docs/AUDIT.md) explains the fix.
 
