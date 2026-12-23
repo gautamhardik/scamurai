@@ -38,9 +38,12 @@
 
 ## See it in action
 
-<p align="center">
-  <img src="docs/media/demo.webp" alt="Scamurai checking a fake SBI KYC text: it reads the claims, runs four Google searches, then gives a High risk verdict of 91 with 7 warning signs" width="100%">
-</p>
+
+https://github.com/user-attachments/assets/1e15dfa5-2b55-4d45-a61a-520a2f94fb45
+
+
+
+
 
 <p align="center"><sub>The real app checking a fake SBI KYC text. The search evidence was recorded from live Google searches on 7 October 2026 and is replayed here, with the steps slowed down so you can read them.</sub></p>
 
