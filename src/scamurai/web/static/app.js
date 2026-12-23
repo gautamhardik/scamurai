@@ -185,7 +185,7 @@ const UI = {
       loginText: "यह सर्वर निजी है। आपको दिया गया एक्सेस टोकन डालें।", loginLabel: "एक्सेस टोकन", signIn: "साइन इन करें",
       s1: "Google की खोज सेवाएँ", s2: "चेतावनी के संकेत जिन्हें यह देखता है", s3: "बैंक, कंपनियाँ और दफ़्तर जिन्हें यह पहचानता है",
       s4: "भाषाएँ: हिंदी, English, Hinglish", howKicker: "यह कैसे काम करता है", howTitle: "आपके और ठगी के बीच चार कदम",
-      c1: "पैसे न भेजें।", c2: "क्लिक न करें।", c3: "पहले जाँचें।", cBtn: "अभी मैसेज जाँचें",
+      sliceHint: "इस पर उँगली फेरें", c1: "पैसे न भेजें।", c2: "क्लिक न करें।", c3: "पहले जाँचें।", cBtn: "अभी मैसेज जाँचें",
     },
   },
 };
@@ -511,6 +511,8 @@ function bindMotion() {
     setTimeout(() => $("#text").focus({ preventScroll: true }), REDUCED ? 0 : 600);
   });
 
+  bindSlice();
+
   const fx = [...document.querySelectorAll(".fx")];
   const countUp = (b) => {
     const end = Number(b.dataset.count);
@@ -534,6 +536,66 @@ function bindMotion() {
     }
   }, { rootMargin: "0px 0px -8% 0px" });
   fx.forEach((e, i) => { e.style.setProperty("--d", `${(i % 4) * 0.08}s`); io.observe(e); });
+}
+
+// The closing picture: a scam message cut in two (scam + samurai). It cuts by itself while on screen,
+// and a swipe across it cuts along the swipe.
+const SLICE_TEXTS = [
+  ["VK-SBIBNK", "Your account will be blocked today. Update KYC at sbi-kyc-update.in"],
+  ["+91 98765 01234", "Congratulations! You won ₹25 lakh in KBC. Pay ₹5,000 tax to claim."],
+  ["BSES-ALERT", "आपका बिजली कनेक्शन आज रात 9:30 बजे काट दिया जाएगा। तुरंत कॉल करें।"],
+  ["HR-INFOSYS", "Selected for work from home, ₹5,000/day. Pay ₹499 registration fee."],
+  ["CBI-NOTICE", "You are under digital arrest. Stay on video call and transfer ₹50,000."],
+];
+
+function bindSlice() {
+  const el = $("#slice");
+  if (!el) return;
+  let n = 0;
+  let busy = false;
+  let seen = false;
+  const fill = () => {
+    const [from, text] = SLICE_TEXTS[n % SLICE_TEXTS.length];
+    for (const s of el.querySelectorAll(".slice-from")) s.textContent = from;
+    for (const s of el.querySelectorAll(".slice-text")) s.textContent = text;
+  };
+  fill();
+  if (REDUCED) return;
+  const cut = async (angle) => {
+    if (busy) return;
+    busy = true;
+    el.style.setProperty("--a", `${angle.toFixed(1)}deg`);
+    el.classList.add("cut");
+    await sleep(1700);
+    el.classList.add("gone");
+    await sleep(650);
+    n++;
+    fill();
+    el.classList.add("fresh"); // the next message starts small and whole
+    el.classList.remove("cut", "gone");
+    await frame();
+    el.getBoundingClientRect(); // apply the starting state before easing back in
+    el.classList.remove("fresh");
+    await sleep(500);
+    busy = false;
+  };
+  let start = null;
+  el.addEventListener("pointerdown", (e) => { start = [e.clientX, e.clientY]; });
+  el.addEventListener("pointerup", (e) => {
+    if (!start) return;
+    const dx = e.clientX - start[0];
+    const dy = e.clientY - start[1];
+    start = null;
+    let a = Math.hypot(dx, dy) < 12 ? -18 + (Math.random() * 50 - 25) : (Math.atan2(dy, dx) * 180) / Math.PI;
+    if (a > 90) a -= 180;
+    if (a < -90) a += 180;
+    $(".slice-hint")?.remove(); // they found it
+    cut(Math.max(-70, Math.min(70, a)));
+  });
+  el.addEventListener("pointerleave", () => { start = null; });
+  if (!("IntersectionObserver" in window)) return;
+  new IntersectionObserver((entries) => { seen = entries.some((en) => en.isIntersecting); }, { threshold: 0.5 }).observe(el);
+  setInterval(() => { if (seen && !document.hidden && !busy) cut(-18 + (Math.random() * 60 - 30)); }, 5200);
 }
 
 // ------------------------------------------------------------------ form

@@ -205,7 +205,15 @@
       </section>
 
       <section class="closing">
-        <div class="closing-orb" data-orb="1" aria-hidden="true"></div>
+        <!-- Scam + samurai: a scam message that gets cut in two. Swipe across it to choose the angle. -->
+        <div class="slice" id="slice" aria-hidden="true">
+          <div class="slice-sun" data-orb="1"></div>
+          <p class="slice-under">Not today.</p>
+          <div class="half h1"><div class="half-in"><div class="slice-card"><div class="sp-head"><span>SMS</span><span class="slice-from"></span></div><p class="slice-text"></p></div></div></div>
+          <div class="half h2"><div class="half-in"><div class="slice-card"><div class="sp-head"><span>SMS</span><span class="slice-from"></span></div><p class="slice-text"></p></div></div></div>
+          <i class="slice-stroke"></i>
+          <span class="slice-hint" data-i18n="sliceHint">Swipe across it</span>
+        </div>
         <h2 class="fx"><span data-i18n="c1">Don't pay.</span> <span data-i18n="c2">Don't click.</span> <span class="hl" data-i18n="c3">Check first.</span></h2>
         <span class="cta-wrap fx"><button type="button" class="btn primary big" id="to-top"><span data-i18n="cBtn">Check a message now</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></button></span>
