@@ -4,7 +4,8 @@
 
 **Interface**
 - Complete redesign in ink and paper: a warm paper background, black ink, one vermilion accent, serif headlines, hard print-style shadows. No gradients or glow.
-- A 3D scene (plain WebGL, no library) sits behind the page: an ink stone in front of a flat sun, with orbit rings. It follows the check: calm at rest, fast and indigo while searching, red and jagged for *High risk*, green and smooth for *No major warning signs*.
+- The first screen shows a sample scam message being examined: its suspicious parts are underlined one by one, each finding appears beside it, and a verdict stamp lands. It tilts in 3D with the pointer.
+- A flat sun (plain WebGL, no library) sits behind the page and follows the check: vermilion at rest, indigo while searching, deep red for *High risk*, green for *No major warning signs*.
 - Opening brush stroke, a headline word that changes, tilting cards, counting numbers, a scroll progress bar, buttons that press like stamps.
 - Fonts served from this server, each with its licence (OFL 1.1): Instrument Serif, Instrument Sans, Tiro Devanagari Hindi. The page still loads nothing from other sites.
 - Visitors who ask for reduced motion or data saving get a still page. Without WebGL the page works the same.
