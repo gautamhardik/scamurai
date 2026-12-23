@@ -241,7 +241,9 @@ textarea, input[type="text"], input[type="tel"], input[type="password"] { width:
 .stats span { color: var(--mute); font-size: 14.5px; max-width: 22ch; }
 
 /* ------------------------------------------------------------ how it works */
-.how-head { margin: 88px auto 30px; width: min(1180px, 100% - 32px); }
+.how-head { margin: 88px auto 30px; width: min(1180px, 100% - 32px); display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); gap: 8px 48px; align-items: end; }
+.how-head .kicker { grid-column: 1 / -1; margin-bottom: 4px; }
+.how-lede { color: var(--mute); font: 400 clamp(19px, 1.7vw, 24px)/1.35 var(--display); padding: 0 0 10px 20px; border-left: 3px solid var(--verm); }
 .how-head .kicker { text-align: left; color: var(--verm); }
 .how-head h2, .closing h2 { font: 400 clamp(40px, 6vw, 84px)/0.98 var(--display); letter-spacing: -0.025em; max-width: 14ch; }
 .bento { width: min(1180px, 100% - 32px); margin: 0 auto; display: grid; grid-template-columns: repeat(6, 1fr); gap: 18px; perspective: 1400px; }
@@ -254,7 +256,8 @@ textarea, input[type="text"], input[type="tel"], input[type="password"] { width:
 .num { font: italic 400 22px/1 var(--display); color: var(--verm); }
 .tile-visual { position: relative; min-height: 176px; border: 1px solid var(--ink); background: var(--paper); overflow: hidden; transform: translateZ(20px); }
 
-.demo-read { padding: 16px; display: grid; gap: 12px; align-content: center; }
+.demo-read { padding: 18px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px; align-items: center; }
+.demo-read .pulled { flex-direction: column; align-items: flex-start; padding-left: 22px; border-left: 1.5px solid var(--ink); }
 .bubble { max-width: 440px; padding: 12px 14px; border: 1px solid var(--ink); border-radius: 14px 14px 14px 2px; background: var(--card); font-size: 14.5px; line-height: 1.6; }
 .bubble mark { color: inherit; padding: 1px 2px; background: linear-gradient(var(--verm), var(--verm)) 0 100% / 0% 3px no-repeat; animation: mark 6s infinite; }
 .bubble .m2 { animation-delay: 0.7s; } .bubble .m3 { animation-delay: 1.4s; }
@@ -294,7 +297,7 @@ textarea, input[type="text"], input[type="tel"], input[type="password"] { width:
 @keyframes type { 0% { max-width: 0; } 22%, 100% { max-width: 100%; } }
 
 /* ------------------------------------------------------------ closing */
-.closing { position: relative; overflow: clip; overflow-clip-margin: 24px; width: min(1180px, 100% - 32px); margin: 96px auto 48px; padding: clamp(40px, 8vh, 90px) 0; display: grid; grid-template-columns: minmax(0, 1fr) min(460px, 42vw); grid-template-areas: "title stage" "cta stage"; gap: 30px 32px; align-items: center; justify-items: start; }
+.closing { position: relative; overflow: clip; overflow-clip-margin: 24px; width: min(1180px, 100% - 32px); margin: 96px auto 48px; padding: clamp(40px, 8vh, 90px) 0; display: grid; grid-template-columns: minmax(0, 1fr) min(560px, 44vw); grid-template-areas: "title stage" "cta stage"; gap: 30px 32px; align-items: center; justify-items: start; }
 .closing h2 { grid-area: title; align-self: end; position: relative; font-size: clamp(54px, 8.4vw, 132px); line-height: 0.9; max-width: none; }
 .closing h2 > span { display: block; }
 .closing .hl { font-style: italic; color: var(--verm); }
@@ -377,6 +380,11 @@ textarea, input[type="text"], input[type="tel"], input[type="password"] { width:
 .claim { animation: pop 0.45s var(--spring) both; }
 .claim:nth-child(2) { animation-delay: 0.05s; } .claim:nth-child(3) { animation-delay: 0.1s; } .claim:nth-child(4) { animation-delay: 0.15s; } .claim:nth-child(n + 5) { animation-delay: 0.2s; }
 @keyframes pop { from { opacity: 0; transform: scale(0.7); } }
+
+/* Something worth reading while a check runs. */
+.wait-tip { margin-top: 18px; padding: 18px 20px 20px; display: grid; gap: 6px; background: var(--paper-2); }
+.wait-tip .kicker { text-align: left; margin: 0; color: var(--verm); }
+.wait-tip p { font: 400 clamp(22px, 2.6vw, 30px)/1.2 var(--display); animation: rise 0.5s var(--ease) both; }
 
 /* ------------------------------------------------------------ report */
 .report-orb { position: fixed; right: max(-40px, calc(50% - 660px)); top: 90px; width: 360px; height: 360px; pointer-events: none; z-index: -1; }
@@ -501,6 +509,10 @@ dialog p { color: var(--mute); margin: 6px 0 14px; font-size: 15px; }
   .tile, .t-read, .t-rules, .t-check, .t-evidence { grid-column: span 6; }
   .report-orb { width: 240px; height: 240px; right: -70px; top: 70px; opacity: 0.55; }
   .closing { grid-template-columns: 1fr; grid-template-areas: "title" "stage" "cta"; }
+  .how-head { grid-template-columns: 1fr; }
+  .how-lede { margin-top: 14px; }
+  .demo-read { grid-template-columns: 1fr; }
+  .demo-read .pulled { flex-direction: row; padding-left: 0; border-left: 0; }
   .slice { width: min(360px, 92%); }
 }
 @media (max-width: 560px) {

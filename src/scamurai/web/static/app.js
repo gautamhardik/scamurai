@@ -147,6 +147,10 @@ const UI = {
     replayText: "Replay mode: these examples run on evidence recorded from live SerpApi searches, so no keys are needed. Run `scamurai serve` for live checks.",
     noKey: "SERPAPI_API_KEY is not set. Add it to .env, or run `scamurai demo` to try the recorded examples.",
     badToken: "That access token isn't valid.", reconnecting: "connection lost, trying again…", chips: {},
+    tipHead: "While you wait",
+    tips: ["No bank, court or police officer will ever ask for your OTP or PIN.", "A real company never needs you to install an app to get a refund.",
+      "Look up helpline numbers yourself. Don't trust the one in the message.", "Being rushed is the warning sign. A genuine notice can wait an hour.",
+      "You enter a UPI PIN to pay, never to receive money.", "Lost money? Call 1930 within the first hour. It can still be frozen."],
   },
   hi: {
     waitRead: "मैसेज पढ़ रहे हैं", weigh: "सबूत तौल रहे हैं", checking: "जाँच हो रही है…",
@@ -164,6 +168,10 @@ const UI = {
     replayText: "रिकॉर्डेड मोड: ये उदाहरण पहले से रिकॉर्ड किए गए सबूतों पर चलते हैं।",
     noKey: "SERPAPI_API_KEY सेट नहीं है, इसलिए वेब जाँच नहीं हो सकती।",
     badToken: "यह एक्सेस टोकन सही नहीं है।", reconnecting: "संपर्क टूटा, फिर से कोशिश…",
+    tipHead: "जब तक जाँच चल रही है",
+    tips: ["कोई बैंक, अदालत या पुलिस अधिकारी आपसे OTP या PIN नहीं माँगता।", "असली कंपनी रिफंड के लिए कोई ऐप इंस्टॉल नहीं करवाती।",
+      "हेल्पलाइन नंबर खुद खोजें। मैसेज में दिए नंबर पर भरोसा न करें।", "जल्दबाज़ी करवाना ही खतरे का संकेत है। असली नोटिस एक घंटा रुक सकता है।",
+      "UPI PIN पैसे भेजने के लिए डाला जाता है, पाने के लिए कभी नहीं।", "पैसे चले गए? पहले घंटे में 1930 पर कॉल करें। रकम रोकी जा सकती है।"],
     chips: { "Claims to be": "दावा", Company: "कंपनी", Phone: "फ़ोन", Link: "लिंक", Email: "ईमेल", "UPI ID": "UPI ID", Amount: "रकम",
       Product: "प्रोडक्ट", Price: "कीमत", Role: "पद", Salary: "वेतन", Address: "पता", App: "ऐप" },
     page: {
@@ -184,7 +192,8 @@ const UI = {
       lost1: "ठगी में पैसे गए? कॉल करें", lost2: "या जाएँ", loginTitle: "साइन इन करें",
       loginText: "यह सर्वर निजी है। आपको दिया गया एक्सेस टोकन डालें।", loginLabel: "एक्सेस टोकन", signIn: "साइन इन करें",
       s1: "Google की खोज सेवाएँ", s2: "चेतावनी के संकेत जिन्हें यह देखता है", s3: "बैंक, कंपनियाँ और दफ़्तर जिन्हें यह पहचानता है",
-      s4: "भाषाएँ: हिंदी, English, Hinglish", howKicker: "यह कैसे काम करता है", howTitle: "आपके और ठगी के बीच चार कदम",
+      s4: "भाषाएँ: हिंदी, English, Hinglish", howKicker: "यह कैसे काम करता है",
+      howLede: "AI सिर्फ़ आपका मैसेज पढ़ता है। जाँच Google पर होती है। नतीजा तय नियमों से आता है, और हर चेतावनी के साथ उसका स्रोत मिलता है, ताकि आप खुद देख सकें।", howTitle: "आपके और ठगी के बीच चार कदम",
       sliceHint: "इस पर उँगली फेरें", c1: "पैसे न भेजें।", c2: "क्लिक न करें।", c3: "पहले जाँचें।", cBtn: "अभी मैसेज जाँचें",
     },
   },
@@ -850,6 +859,7 @@ async function run(fd, retried = false) {
       cancel),
     inputPreview(),
     card,
+    waitTip(),
   ].filter(Boolean));
   addStep("read", U.waitRead, { status: "running" });
   show("view-run");
@@ -950,6 +960,18 @@ async function run(fd, retried = false) {
     return;
   }
   renderError(U.broken, U.brokenText, true);
+}
+
+// Safety advice that changes every few seconds, so the wait isn't a blank screen.
+function waitTip() {
+  let i = Math.floor(Math.random() * U.tips.length);
+  const box = h("div", { class: "card wait-tip" }, h("span", { class: "kicker", text: U.tipHead }), h("p", { text: U.tips[i] }));
+  const timer = setInterval(() => {
+    if (!box.isConnected) return clearInterval(timer);
+    i = (i + 1) % U.tips.length;
+    box.lastChild.replaceWith(h("p", { text: U.tips[i] }));
+  }, 4500);
+  return box;
 }
 
 function inputPreview() {
